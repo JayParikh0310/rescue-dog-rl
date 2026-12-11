@@ -1,0 +1,52 @@
+# Roadmap
+
+Agreed with Jay on 2026-12-11. Stage numbers come from the original plan
+(CLAUDE.md section 6); this file is the current, more detailed version.
+Every sub-step ends with a run, a log entry (`docs/log.md`), a video where it
+makes sense, and a report.
+
+## Order
+
+**1 ✅ → 2a → 2b → 2c → 3 → 6 → 4**, with Stage 5's experiments slotted in
+whenever the GPU is free. Stage 7 is a stretch goal.
+
+Stage 4 (final showcase) comes last on purpose: it uses the final, fully
+trained brain.
+
+## Stages
+
+| Stage | Goal | Done when… | Video | Rough time |
+|---|---|---|---|---|
+| **1 ✅** | A→B on easy ground | most dogs reach B (test run: 91%) | course video ✅ | done |
+| **2a** | Follow waypoint routes, turning between waypoints without stopping | most dogs finish a 3–5 waypoint route on flat ground | quick test video | ~15 min training |
+| **2b** | Rubble levels 0–4 + automatic curriculum | most dogs reach level 4 and finish routes there | level videos (side camera), level-distribution figure | 1–2 h training |
+| **2c** | Add levels 5–8: gaps, tall ledges, overhangs (crawling), pits/drops (small detours). Continues training the 2b brain | dogs reach level 8; at the pit level they go around instead of falling in | "falls off, one finds the way, then all" level video | overnight |
+| **3** | Realism: slippery/dusty surfaces, payload, weaker motors, pushes, **loose rubble** (level 9) | success stays high with all of it on | level 9 video | overnight |
+| **5** | Algorithm comparison (PPO vs FastTD3/SAC on easy tasks) and ablations: curriculum on/off, blind vs height scan, with/without privileged critic, transfer from Stage 1 vs scratch | plots and a table for the report | – | 15–60 min per run, in between other stages |
+| **6** | **Drone:** height map of a large arena, finds survivors, plans routes with A* around large drops, gives each dog its waypoints; dogs return along their breadcrumbs | dogs reach their survivors along drone paths | **route video** (top-down, coloured dogs and waypoints) | 1–2 days coding, no new training |
+| **4** | Final showcase: cleaned-up video set, one dog at levels 0/3/6/9 side by side, optional Blender photoreal render | everything ready for the presentation | all of them | depends |
+| **7** (stretch) | Multi-dog: 2–4 dogs per world, collisions, they see each other, crash penalty | dogs avoid each other | arena video with real interaction | several days, only if time allows |
+
+## Stage 2 details (decisions approved 2026-12-11)
+
+- 16 x 16 m tiles with winding routes of 2–5 waypoints; rubble covers the
+  whole tile, not just a strip.
+- Forward-extended height scan (~3 m) so the dog sees edges and the way
+  around; **upward rays included already**, so the brain's inputs stay the
+  same from Stage 2 on and later stages continue training it.
+- Stage 2 trains from scratch (transfer from Stage 1 is a Stage 5 ablation).
+- No speed limit yet; watch whether sprinting hurts on rubble.
+- Sub-steps: 2a waypoints on easy terrain → 2b rubble generator, with a
+  gallery image of all levels for Jay to approve before training → levels
+  0–4 run → 2c levels 5–8 continuing the same brain.
+- Curriculum: promote when the route is finished, demote when less than half
+  of it is covered; log the level distribution over time.
+
+## Things to keep in mind
+
+- **Report highlights:** curriculum figure (levels rising over time), the
+  pit/drop detour video, and Stage 5's comparisons.
+- **Overnight runs** (2c onwards): Windows sleep off, charger plugged in;
+  check the GPU power cap (25 W vs 110 W) first, it can double training time.
+- **Drone honesty:** the drone's "scan" reads the simulator's height map
+  (a perfect map); add noise to make it realistic and say so in the report.

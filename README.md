@@ -12,10 +12,16 @@ RL course project (Winter 2026–27), VIT Vellore.
 
 - [x] Project setup (uv project, mjlab task plugin)
 - [x] Stage 1: A→B goal reaching on easy terrain (`RescueDog-Goal-Easy-Go1`, test run: 91% reach B)
-- [ ] Stage 2: rubble levels with automatic curriculum
+- [ ] Stage 2a: follow waypoint routes on easy terrain
+- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum
+- [ ] Stage 2c: levels 5–8 (gaps, ledges, overhangs, pits/drops)
 - [ ] Stage 3: realistic physics (friction, payload, pushes, loose rubble)
-- [ ] Stage 4: showcase CCTV videos
 - [ ] Stage 5: algorithm comparison (PPO vs off-policy) and ablations
+- [ ] Stage 6: drone route planning for several dogs
+- [ ] Stage 4: final showcase videos (and optional Blender render)
+- [ ] Stage 7 (stretch): several dogs in one world
+
+Full plan with goals and estimates: [docs/roadmap.md](docs/roadmap.md).
 
 ## Install
 
@@ -75,4 +81,5 @@ scripts/                video recording and evaluation scripts
 docs/log.md             log of every training run
 docs/concepts.md        plain-English notes on the RL concepts used
 docs/design.md          design decisions and their reasons
+docs/roadmap.md         stages, goals and order
 ```

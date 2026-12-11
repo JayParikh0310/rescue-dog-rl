@@ -148,6 +148,11 @@ carry people out.
 
 ## 6. Roadmap (do the stages in order; each ends with a run, a log entry and a video)
 
+> **Updated plan:** `docs/roadmap.md` is the current version (agreed
+> 2026-12-11): Stage 2 split into 2a/2b/2c, a drone stage (6), a multi-dog
+> stretch stage (7), and the order 1 → 2a → 2b → 2c → 3 → 6 → 4 with 5 in
+> between. Follow it where it differs from the text below.
+
 **Stage 1: A→B goal reaching on easy terrain.**
 New task: the dog spawns at A and must reach B (a marker 5–8 m away), with
 reward for progress and arrival, instead of following velocity commands.
