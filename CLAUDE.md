@@ -279,6 +279,29 @@ For each stage, a **CCTV-style replay of training**, in the same spirit as
 
 - Follow section 0 every time: propose, wait for the go-ahead, then do it.
   Never commit; suggest commit messages at milestones instead.
+- A go-ahead covers exactly what was proposed. Fixing, redoing or re-running
+  a step after it finished (e.g. tweaking a script and re-rendering a video
+  because the first result had a problem) is new work: show the problem,
+  propose the fix, and wait again.
+- **Be proactive with ideas and questions.** Jay wants a thinking partner,
+  not just an executor. At each step, and especially before designing the
+  next stage, raise: design questions he should decide, ideas that would make
+  the project stronger or more impressive (e.g. his drone-scout + waypoint
+  idea, a warm-start-from-walking ablation, a level gallery video), risks or
+  limitations you see (e.g. the dog only senses ~1 m, so it can't discover
+  long detours), and how a choice affects the videos and the report.
+  Present them as short options with a recommendation; he decides.
+- **After each piece of work, give a detailed report** in plain words:
+  1. what was done and why,
+  2. files created or changed,
+  3. results with the key numbers (and what they mean),
+  4. problems found, surprises, and anything not yet verified,
+  5. what is still running (with how to check or stop it),
+  6. ideas and decisions for the next step,
+  7. a commit suggestion (section 0) if it's a milestone.
+  Update the docs as part of the same work, after his go-ahead:
+  `docs/log.md` (runs), `docs/concepts.md` (RL ideas), `README.md` (how to
+  use), and record design decisions with their reasons in `docs/design.md`.
 - Extra care (spell out the cost or risk when asking): long runs, deleting
   anything, installing system packages, editing `~/mjlab`.
 - After each training run: summarise the key numbers in plain words (is it
