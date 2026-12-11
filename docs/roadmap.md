@@ -67,3 +67,43 @@ Stage 5 experiment.
   check the GPU power cap (25 W vs 110 W) first, it can double training time.
 - **Drone honesty:** the drone's "scan" reads the simulator's height map
   (a perfect map); add noise to make it realistic and say so in the report.
+
+## Stage 2b plan (agreed 2026-12-11)
+
+- **Task:** `RescueDog-Route-Rubble-Go1`. Same inputs as 2a; training
+  continues the 2a brain (`model_549`).
+- **Terrain (rubble v2, after Jay's review: "rubble is a pile, never flat"):**
+  16 x 16 m tiles, rows = levels 0–4, 8 random variants. Two layers: a
+  heightfield (debris piles, a rough floor of small chunks everywhere, blocks
+  and broken slabs lying on the pile) plus real 3D pieces from level 2 up
+  (rusty pipes, concrete columns, leaning slabs with a gap underneath, beams,
+  irregular lumps). Grey concrete colours.
+  | Level | Piles | Floor chunks | Biggest single step (cap) | 3D pieces/tile |
+  |---|---|---|---|---|
+  | 0 cleared path | gentle swells ~0.2 m | 1.5–4 cm | 6 cm | 0 |
+  | 1 | low mounds 0.1–0.3 m | 2–5 cm | 10 cm | 0 |
+  | 2 | mounds 0.3–0.7 m | 3–8 cm | 14 cm | ~8 |
+  | 3 | piles 0.5–1.0 m | 3–9 cm | 18 cm | ~14 |
+  | 4 | piles 0.7–1.4 m | 4–10 cm | 22 cm | ~19 |
+  Difficulty comes from step size, slope (piles < ~30°) and clutter, not
+  from absolute height; 30–40 cm ledges are saved for level 6 (2c).
+  The dog spawns on a small level spot on top of the pile.
+- **Mixed tiles (Jay's idea):** a level-N tile is about 50% level-N patches,
+  about 20% level N-1 and about 30% easier patches (2 x 2 m patches), so the
+  hard level is abundant but transitions and old skills keep being practised.
+  The level label is always the hardest obstacle on the tile. The 4 x 4 m
+  spawn area is flat.
+- **Curriculum:** start on levels 0–1; promote when the whole route is finished,
+  demote when less than half of it was covered. Past level 4 a dog goes to a
+  random level. Level shares are logged (`Curriculum/terrain_levels/share_level_N`).
+- **End the round 3 s after reaching the survivor** (counted as a time-out, not a failure).
+- **Fixes from the 2a diagnosis** (dogs froze with the waypoint straight
+  behind; action noise never settled):
+  1. PPO entropy bonus 0.01 → 0.005.
+  2. `stall` penalty (−1 per second) for standing still before the final
+     waypoint (turning on the spot doesn't count as standing).
+  3. Sharper turns between waypoints: up to 150° (was 100°).
+  4. Evaluate both with no noise and with training noise from now on.
+- **Checked before training (Jay's request):** `scripts/rubble_gallery.py`
+  → `videos/rubble_check/` (gallery, close-ups, stats, 2a-brain walk test).
+

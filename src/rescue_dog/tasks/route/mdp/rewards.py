@@ -93,3 +93,16 @@ def heading_to_waypoint(env: ManagerBasedRlEnv, command_name: str = "route",
   vec = t.vector_b(t.current_w())[:, :2]
   dist = torch.norm(vec, dim=-1)
   return vec[:, 0] / dist.clamp(min=1e-6) * (dist > min_distance).float()
+
+
+def stall(env: ManagerBasedRlEnv, command_name: str = "route", min_speed: float = 0.15,
+          asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """1 while the dog stands (nearly) still before it has reached the final
+  waypoint (use a negative weight). Added after the Stage 2a diagnosis: with
+  the waypoint straight behind it, the deterministic brain froze instead of
+  picking a side to turn. Turning on the spot counts as moving."""
+  t = _term(env, command_name)
+  asset: Entity = env.scene[asset_cfg.name]
+  speed = torch.norm(asset.data.root_link_lin_vel_b[:, :2], dim=-1)
+  turning = asset.data.root_link_ang_vel_b[:, 2].abs() > 0.5
+  return ((speed < min_speed) & ~turning & ~t.finished & (env.episode_length_buf > 25)).float()

@@ -47,6 +47,7 @@ class RouteCommand(CommandTerm):
     self.time_limit = torch.full((n,), 1.0e9, device=dev)  # seconds, per env
     self.intent_b = torch.zeros(n, 3, device=dev)
     self.finished = torch.zeros(n, dtype=torch.bool, device=dev)
+    self.time_at_goal = torch.zeros(n, device=dev)  # seconds since the final waypoint was reached
 
     self.metrics["success"] = torch.zeros(n, device=dev)
     self.metrics["waypoints_reached_frac"] = torch.zeros(n, device=dev)
@@ -148,6 +149,7 @@ class RouteCommand(CommandTerm):
     self.remaining[env_ids] = rem
     self.idx[env_ids] = 0
     self.finished[env_ids] = False
+    self.time_at_goal[env_ids] = 0.0
     length = first_leg + rem[:, 0]
     self.route_length[env_ids] = length
     self.time_limit[env_ids] = length / cfg.min_avg_speed + cfg.time_margin_s
@@ -164,6 +166,7 @@ class RouteCommand(CommandTerm):
     self.intent_b = torch.where(moving, vec_b / dist.clamp(min=1e-6), torch.zeros_like(vec_b))
 
   def _update_metrics(self) -> None:
+    self.time_at_goal += self.finished.float() * self._env.step_dt
     self.finished |= self.at_final()
     self.metrics["success"] = self.finished.float()
     passed = self.idx.float() + self.finished.float()

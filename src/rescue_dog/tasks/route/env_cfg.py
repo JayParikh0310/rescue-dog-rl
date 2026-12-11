@@ -11,6 +11,7 @@ import math
 from dataclasses import replace
 
 from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
@@ -139,4 +140,58 @@ def rescue_go1_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     assert gen is not None
     gen.num_rows, gen.num_cols = 3, 3
 
+  return cfg
+
+
+# --- Stage 2b: rubble levels 0-4 with a curriculum -------------------------
+
+RUBBLE_VARIANTS = 8
+"""Columns of the terrain grid. Each column is an independent random draw of
+every level, so a dog changes layout each time it is moved to another tile."""
+
+
+def rubble_route_terrain_cfg(num_rows: int = 5, num_cols: int = RUBBLE_VARIANTS,
+                             seed: int | None = None) -> TerrainGeneratorCfg:
+  from rescue_dog.terrains.rubble import RubbleTerrainCfg
+
+  return TerrainGeneratorCfg(
+    size=TILE_SIZE,
+    border_width=10.0,
+    num_rows=num_rows,  # row r = level r (0..4)
+    num_cols=num_cols,
+    curriculum=True,
+    seed=seed,
+    sub_terrains={f"rubble_{c}": RubbleTerrainCfg(proportion=1.0, max_level=num_rows - 1)
+                  for c in range(num_cols)},
+    add_lights=True,
+  )
+
+
+def rescue_go1_rubble_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Stage 2b. Same inputs as 2a (continues the 2a brain), rubble tiles,
+  level curriculum, plus the fixes from the 2a diagnosis."""
+  cfg = rescue_go1_route_env_cfg(play=False)
+  assert cfg.scene.terrain is not None
+  cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg()
+  cfg.scene.terrain.max_init_terrain_level = 1  # start on levels 0-1
+
+  cfg.curriculum = {
+    "terrain_levels": CurriculumTermCfg(func=mdp.route_terrain_levels,
+                                        params={"command_name": "route"}),
+  }
+
+  route = cfg.commands["route"]
+  assert isinstance(route, mdp.RouteCommandCfg)
+  route.max_turn = math.radians(150.0)  # more "waypoint behind me" practice
+
+  cfg.rewards["stall"] = RewardTermCfg(func=mdp.stall, weight=-1.0,
+                                       params={"command_name": "route"})
+  cfg.terminations["rested_at_goal"] = TerminationTermCfg(
+    func=mdp.rested_at_goal, params={"command_name": "route", "hold_s": 3.0}, time_out=True)
+
+  if play:
+    cfg.observations["actor"].enable_corruption = False
+    cfg.events.pop("push_robot", None)
+    cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=3)
+    cfg.scene.terrain.max_init_terrain_level = None
   return cfg

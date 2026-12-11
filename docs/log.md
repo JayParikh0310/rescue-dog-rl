@@ -79,3 +79,59 @@ what changed.
   prototype: 8 coloured dogs, own coloured routes, rings, beacons).
 - **Open questions:** what the 10% "ran out of time" dogs do (suspected:
   circling a waypoint they keep missing); still sprinting.
+
+### Run 2 follow-up: why 10% of routes ran out of time (diagnosis, no training)
+
+- Ran model_549 on 512 routes and recorded the last 5 s of every timed-out dog.
+- **No-noise mode:** 9% timed out. **All of them stood completely still**,
+  upright and not stuck, about 3 m from a waypoint that was almost straight
+  behind them (median 161°). Turning left or right looks equally good, and the
+  deterministic brain ends up doing neither.
+- **With training noise:** 0% timed out (the noise breaks the tie) but 16%
+  failed. The brain is still noisy: action std went 1.00 → 0.81 (iteration 100)
+  → back up to 1.01 (iteration 500). It never settled, so it isn't converged.
+- **Fixes (in 2b):** entropy 0.01 → 0.005, stall penalty, turns up to 150°,
+  and always report both evaluation modes.
+
+## Rubble check before Stage 2b (2026-12-11, no training)
+
+- `scripts/rubble_gallery.py --checkpoint <2a model_549>` → `videos/rubble_check/`.
+- Terrain stats (20 tiles per level, `terrain_stats.txt`): tallest point
+  0.05 / 0.10 / 0.17 / 0.25 / 0.38 m for levels 0–4. Every tile is fully
+  reachable from the centre with steps ≤ 0.30 m. With only "easy" steps
+  (≤ 0.12 m) 88% of a level-4 tile is reachable, so detours exist but don't
+  cover everything.
+- 2a brain (never saw rubble), 3 dogs per level for 30 s: reached the survivor
+  6 / 5 / 1 / 2 / 1 times on levels 0–4; fell 0 / 0 / 1 / 12 / 12 times.
+  Levels 0–1 are already fine; 3–4 are where it has to learn.
+
+## Rubble v2 and its checks (2026-12-11, no training)
+
+Jay reviewed v1 (flat-topped slabs on flat ground) and asked for real-looking
+rubble. v2 = debris piles, rough floor everywhere, step caps 6/10/14/18/22 cm,
+real 3D pieces from level 2, grey concrete. Checked with
+`scripts/rubble_gallery.py` (-> `videos/rubble_check/`).
+
+**Speed test (3D pieces):** 18.7k -> 16.6k simulation steps/s at 1024 dogs
+(-11%), no contact overflow, GPU memory unchanged. Kept.
+
+**Bugs found and fixed along the way:**
+| # | Problem | Cause | Fix |
+|---|---|---|---|
+| 1 | Walls up to 33 cm at tile borders (level 4) | piles squashed to 0 within the last 30 cm | piles fade out over the last 1.5 m |
+| 2 | Some 3D pieces pink/green | colour jitter per RGB channel | brightness-only jitter |
+| 3 | Close-up labels said 23–36 cm steps | measured height range over 35 cm, then to the pole spot | measure the true single step |
+| 4 | Level 1 too hard for the 2a brain (48%, gate fail) | rough floor new to it | level-1 piles 0.10–0.30 m, chunks <= 5 cm (-> 70–74%) |
+| 5 | Dog started in a pit on levels 3–4 (ground 35–50 cm higher 3 m away, 32–36° walls); 2a dogs fell within 0.36 s | spawn area forced down to 0 | level spot ON TOP of the pile, blended over 3 m |
+| 6 | After fix 5: ledges up to 1.24 m between tiles | each tile shifted so its spawn sat at 0 | no shifting; tile origin z = spawn height (seams <= 2 cm) |
+| 7 | Dark speckled squares in low-angle renders | shadow-map noise on rough ground (gone with shadows off) | cosmetic only; tune lighting for showcase videos |
+
+**Final check (seed 7, 20 tiles per level for stats):**
+- Biggest single step (99.99% / max): 5/6, 9/11, 13/16, 17/22, 21/26 cm for
+  levels 0–4 (caps 6/10/14/18/22; the max is rare overlapping pieces).
+- Pile height 0.19 / 0.36 / 0.80 / 1.10 / 1.57 m; 3D pieces 0/0/8/14/19 per tile.
+- Every tile 100% reachable from the centre with steps <= 30 cm; seams <= 2 cm.
+- Stage 2a brain (24 dogs per level, 45 s): reached survivor 93% / 73% / 29% /
+  0% / 0% on levels 0–4. Gate (levels 0–1 > 50%): PASS.
+- Rendering the check is slow on the capped GPU (~15 min, mostly the walk-test
+  clip); training doesn't render.

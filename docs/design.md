@@ -40,6 +40,25 @@ Each decision with its reason, so the report can explain *why*.
   (1.5 s vs 1.0 s at 1024 dogs). Acceptable; could use a coarser grid far
   ahead if needed.
 
+## Stage 2b: rubble generator v2 (2026-12-11)
+
+- **Why v2:** v1 (flat ground with flat-topped slabs) didn't look or behave
+  like rubble. Real collapse debris is a pile: rough everywhere, mostly small
+  pieces, occasional big ones (USAR guides, NIST response-robot test courses).
+- **Heightfield + real 3D pieces:** the heightfield is cheap to collide with
+  and ray-cast but has no undersides; 3D pieces (boxes, cylinders, convex
+  meshes) add pipes a foot can catch on and leaning slabs with gaps. Measured
+  cost: 11% simulation speed (18.7k -> 16.6k steps/s at 1024 dogs), no
+  contact overflows, same GPU memory.
+- **Everything drapes over the pile,** so each level's step cap holds even on slopes.
+- **No slippery gravel physics:** simulating loose particles is far too slow.
+  Slipping comes from friction randomisation and a few loose pieces (Stage 3).
+- **Spawn spot:** a small level area on top of the pile, origin z = its height.
+  Tiles are never shifted vertically, so neighbouring tiles meet at the same
+  height (seams <= 2 cm).
+- **Gate before training:** the Stage 2a brain must reach the survivor on more
+  than 50% of routes on levels 0–1 (result: 93% / 73%).
+
 ## Overall architecture: drone plans, dog walks (agreed 2026-12-11)
 
 - **Hierarchical navigation.** The drone is the *global planner*: it scans

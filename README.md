@@ -58,6 +58,9 @@ uv run play <Task-Id> --checkpoint-file logs/rsl_rl/<experiment>/<run>/model_<N>
 uv run python scripts/record_course.py --run-dir logs/rsl_rl/rescue_go1_goal/<run>
 #   add --preview to render one still frame first and check the camera
 
+# Look at the rubble levels (gallery, close-ups, stats, optional walk test)
+uv run python scripts/rubble_gallery.py --out-dir videos/rubble_check --checkpoint <model.pt>
+
 # Top-down route video: coloured dogs, each with its own coloured route
 uv run python scripts/record_routes.py --run-dir logs/rsl_rl/rescue_go1_route/<run>
 
@@ -69,6 +72,7 @@ uv run python scripts/record_timelapse.py --run-dir <run-dir>
 |---|---|---|
 | `RescueDog-Goal-Easy-Go1` | 1 | Walk from A to B (5–8 m) on flat / gently bumpy ground and stay at B |
 | `RescueDog-Route-Easy-Go1` | 2a | Follow a route of 2–5 waypoints (6–30 m) and stay at the last one |
+| `RescueDog-Route-Rubble-Go1` | 2b | Same routes across rubble piles (levels 0–4, real 3D debris from level 2) with an automatic level curriculum (not trained yet) |
 
 Example (Stage 1, ~12 min):
 

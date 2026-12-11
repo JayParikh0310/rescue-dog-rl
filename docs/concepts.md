@@ -52,3 +52,13 @@ Splitting a hard problem into a high-level planner and a low-level
 controller. Here the drone (planner) chooses a route of waypoints using a map;
 the dog's RL policy (controller) handles the physical crossing between
 waypoints. Self-driving cars and real legged robots are built this way.
+
+## Exploration vs. exploitation (the "action noise")
+A PPO policy outputs a mean action plus random noise (a standard deviation it
+learns). Noise means trying new things (exploration); the mean is its best
+guess (exploitation). An "entropy bonus" rewards keeping noise high. Too much
+and the brain never commits: in Stage 2a the noise went back up to its starting
+level, and the no-noise dog froze when its waypoint was straight behind it
+(left and right looked equally good). Lowering the bonus lets the noise shrink
+as the dog gets confident.
+Video: "Exploration vs Exploitation" (Hugging Face Deep RL course, Unit 1).

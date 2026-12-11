@@ -34,3 +34,11 @@ def route_time_out(env: ManagerBasedRlEnv, command_name: str = "route") -> torch
   """The route's own time limit (length / min speed + margin) has run out."""
   t = _term(env, command_name)
   return env.episode_length_buf.float() * env.step_dt >= t.time_limit
+
+
+def rested_at_goal(env: ManagerBasedRlEnv, command_name: str = "route",
+                   hold_s: float = 3.0) -> torch.Tensor:
+  """End the round `hold_s` seconds after the final waypoint was reached
+  (counted as a time-out, not a failure). Still teaches stopping at the
+  survivor, without whole minutes of standing (Stage 2b decision)."""
+  return _term(env, command_name).time_at_goal >= hold_s
