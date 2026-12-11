@@ -1,0 +1,21 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Training outputs (large, regenerable)
+logs/
+wandb/
+*.pt
+*.onnx
+events.out.tfevents.*
+
+# Videos
+videos/
+*.mp4
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
