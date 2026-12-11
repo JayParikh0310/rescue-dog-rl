@@ -18,13 +18,18 @@ Run from ~/rescue-dog (GPU rendering through WSLg):
       --run-dir logs/rsl_rl/rescue_go1_goal/<run>
 
 Useful options:
-  --seconds-per-ckpt  Video seconds per checkpoint (default 0.2)
+  --seconds-per-ckpt  Video seconds per checkpoint after --slow-until (default 0.1)
+  --slow-until/--slow-seconds  More video time while learning happens: checkpoints
+                      up to this iteration get --slow-seconds each (default 300, 0.35)
+  --deterministic     Play the brain without its training noise (default: with noise,
+                      as the dogs practised, so they look less robotic)
   --stride            Use every Nth checkpoint (default 1 = all)
   --hold-final        Extra seconds at the end with the final brain (default 12)
   --lanes/--rows      Dogs = lanes x rows (default 8 x 2 = 16 dogs)
   --course-length     A->B distance in metres (default 7)
   --elevation/--azimuth/--distance  Camera angle
   --preview           Save one still frame (PNG) to check the camera, then exit
+  --preview-steps     Sim steps before that frame (50 = 1 s; default 25)
 """
 
 from __future__ import annotations
@@ -54,7 +59,10 @@ def parse_args():
   p = argparse.ArgumentParser()
   p.add_argument("--run-dir", required=True)
   p.add_argument("--task", default="RescueDog-Goal-Easy-Go1")
-  p.add_argument("--seconds-per-ckpt", type=float, default=0.2)
+  p.add_argument("--seconds-per-ckpt", type=float, default=0.1)
+  p.add_argument("--slow-until", type=int, default=300)
+  p.add_argument("--slow-seconds", type=float, default=0.35)
+  p.add_argument("--deterministic", action="store_true")
   p.add_argument("--stride", type=int, default=1)
   p.add_argument("--hold-final", type=float, default=12.0)
   p.add_argument("--lanes", type=int, default=8)
@@ -64,10 +72,10 @@ def parse_args():
   p.add_argument("--terrain", default="flat", help="Sub-terrain name to show")
   p.add_argument("--width", type=int, default=1280)
   p.add_argument("--height", type=int, default=720)
-  p.add_argument("--elevation", type=float, default=-50.0)
-  p.add_argument("--azimuth", type=float, default=-135.0)
-  p.add_argument("--distance", type=float, default=10.0)
-  p.add_argument("--lookat-x", type=float, default=0.4)
+  p.add_argument("--elevation", type=float, default=-42.0)
+  p.add_argument("--azimuth", type=float, default=90.0)
+  p.add_argument("--distance", type=float, default=10.5)
+  p.add_argument("--lookat-x", type=float, default=0.3)
   p.add_argument("--render-every", type=int, default=2)
   p.add_argument("--steps-per-iter", type=int, default=1024 * 24)
   p.add_argument("--seed", type=int, default=0)
@@ -226,6 +234,15 @@ def main():
 
   env.reset()
   goal_term = base.command_manager.get_term("goal")
+  # Stagger the dogs: each starts part-way through its 20 s episode clock, so
+  # they time out and respawn at different moments instead of in waves.
+  base.episode_length_buf[:] = torch.randint(
+    0, base.max_episode_length // 2, (n_dogs,), device=base.device)
+
+  def act(policy, obs):
+    if a.deterministic:
+      return policy(obs)
+    return policy(obs, stochastic_output=True)  # same action noise as in training
 
   if a.preview:
     runner.load(str(ckpts[-1][1]), load_cfg={"actor": True}, strict=True,
@@ -233,7 +250,7 @@ def main():
     policy = runner.get_inference_policy(device=device)
     with torch.no_grad():
       for _ in range(a.preview_steps):
-        env.step(policy(env.get_observations()))
+        env.step(act(policy, env.get_observations()))
     out = Path(a.out) if a.out else run_dir / "course_preview.png"
     Image.fromarray(render(ckpts[-1][0])).save(out)
     print(f"[course] Saved preview {out}")
@@ -241,8 +258,10 @@ def main():
 
   out = Path(a.out) if a.out else run_dir / "course_cctv.mp4"
   writer = imageio.get_writer(out, fps=fps, codec="libx264", quality=9, macro_block_size=8)
-  schedule = [(it, f, steps_per_ckpt) for it, f in ckpts]
-  schedule[-1] = (schedule[-1][0], schedule[-1][1], steps_per_ckpt + final_steps)
+  slow_steps = max(1, round(a.slow_seconds * sim_fps))
+  schedule = [(it, f, slow_steps if it <= a.slow_until else steps_per_ckpt)
+              for it, f in ckpts]
+  schedule[-1] = (schedule[-1][0], schedule[-1][1], schedule[-1][2] + final_steps)
   total_steps = sum(n for _, _, n in schedule)
   arrivals = 0
   step = 0
@@ -253,7 +272,7 @@ def main():
       policy = runner.get_inference_policy(device=device)
       for _ in range(n):
         before = goal_term.reached.clone()
-        env.step(policy(env.get_observations()))
+        env.step(act(policy, env.get_observations()))
         arrivals += int((goal_term.reached & ~before).sum())
         if step % a.render_every == 0:
           writer.append_data(render(it))

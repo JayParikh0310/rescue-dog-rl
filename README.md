@@ -11,7 +11,7 @@ RL course project (Winter 2026–27), VIT Vellore.
 ## Status
 
 - [x] Project setup (uv project, mjlab task plugin)
-- [ ] Stage 1: A→B goal reaching on easy terrain
+- [x] Stage 1: A→B goal reaching on easy terrain (`RescueDog-Goal-Easy-Go1`, test run: 91% reach B)
 - [ ] Stage 2: rubble levels with automatic curriculum
 - [ ] Stage 3: realistic physics (friction, payload, pushes, loose rubble)
 - [ ] Stage 4: showcase CCTV videos
@@ -47,11 +47,25 @@ WANDB_MODE=offline uv run train <Task-Id> --env.scene.num-envs 1024
 # Replay a trained policy
 uv run play <Task-Id> --checkpoint-file logs/rsl_rl/<experiment>/<run>/model_<N>.pt
 
-# CCTV-style timelapse of training (policy hot-swapped per checkpoint)
-uv run python scripts/record_timelapse.py --run-dir logs/rsl_rl/<experiment>/<run>
+# CCTV-style course video: many dogs on one A->B course, brain hot-swapped
+# every checkpoint (save often: --agent.save-interval 2)
+uv run python scripts/record_course.py --run-dir logs/rsl_rl/rescue_go1_goal/<run>
+#   add --preview to render one still frame first and check the camera
+
+# Older free-walking timelapse (velocity task)
+uv run python scripts/record_timelapse.py --run-dir <run-dir>
 ```
 
-Task ids will be filled in as stages are completed.
+| Task id | Stage | What |
+|---|---|---|
+| `RescueDog-Goal-Easy-Go1` | 1 | Walk from A to B (5–8 m) on flat / gently bumpy ground and stay at B |
+
+Example (Stage 1, ~12 min):
+
+```bash
+WANDB_MODE=offline uv run train RescueDog-Goal-Easy-Go1 --env.scene.num-envs 1024 \
+  --agent.max-iterations 700 --agent.save-interval 2 --agent.logger tensorboard
+```
 
 ## Layout
 
@@ -60,4 +74,5 @@ src/rescue_dog/tasks/   task definitions (registered with mjlab)
 scripts/                video recording and evaluation scripts
 docs/log.md             log of every training run
 docs/concepts.md        plain-English notes on the RL concepts used
+docs/design.md          design decisions and their reasons
 ```

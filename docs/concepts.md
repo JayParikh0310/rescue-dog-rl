@@ -38,3 +38,17 @@ Hand" (YouTube) shows the idea at scale.
 Start easy and make the task harder only as the agent improves (Stage 2: the
 rubble levels). Stage 1 has **no** curriculum on purpose, so it is the
 baseline for the "with vs without curriculum" ablation.
+
+## Exploration noise (stochastic vs deterministic policy)
+PPO's policy outputs a *mean* action plus a learned spread (standard
+deviation). During training, actions are sampled from that spread, so the dog
+tries slightly different things and can discover better ones (exploration).
+At test time you normally use the mean only (deterministic). Our videos play
+with the training noise on, so they show the dogs as they actually practised;
+the evaluation numbers in `docs/log.md` use the deterministic policy.
+
+## Hierarchical navigation
+Splitting a hard problem into a high-level planner and a low-level
+controller. Here the drone (planner) chooses a route of waypoints using a map;
+the dog's RL policy (controller) handles the physical crossing between
+waypoints. Self-driving cars and real legged robots are built this way.
