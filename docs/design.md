@@ -22,6 +22,24 @@ Each decision with its reason, so the report can explain *why*.
   steering rule would work on flat ground but could never learn rubble.
   Warm-starting is a possible ablation (see below).
 
+## Stage 2a: routes and the final input layout (2026-12-11)
+
+- **Inputs fixed from here on** (later stages continue training this brain):
+  current waypoint, next waypoint, "is final" flag, route time left, forward
+  ground scan (3.0 x 1.6 m, ~2.3 m ahead, so edges and drops are visible
+  before stepping on them), 18 upward rays (ceiling height, for crawling
+  under overhangs in 2c). Upward rays are included now even though 2a has no
+  overhangs, so the input size never changes again.
+- **Progress reward uses "route left"** (distance to the current waypoint plus
+  the rest of the route), so it doesn't jump when the next waypoint appears.
+- **Next waypoint appears within 0.5 m** of the current one; the dog only
+  stops at the final one.
+- **Per-route time limit** (length / 0.6 m/s + 8 s) instead of a fixed 20 s,
+  because routes vary from 6 to 30 m.
+- **Cost:** the bigger scan makes training ~50% slower per iteration
+  (1.5 s vs 1.0 s at 1024 dogs). Acceptable; could use a coarser grid far
+  ahead if needed.
+
 ## Overall architecture: drone plans, dog walks (agreed 2026-12-11)
 
 - **Hierarchical navigation.** The drone is the *global planner*: it scans

@@ -1,0 +1,95 @@
+"""Route-following rewards.
+
+As in Stage 1, mjlab multiplies rewards by dt (0.02 s): weights are "per
+second", and one-off events return 1/dt so the weight is the one-off amount.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import torch
+
+from mjlab.entity import Entity
+from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
+
+if TYPE_CHECKING:
+  from mjlab.envs import ManagerBasedRlEnv
+
+  from .route_command import RouteCommand
+
+_ROBOT = SceneEntityCfg("robot")
+
+
+def _term(env: ManagerBasedRlEnv, name: str) -> RouteCommand:
+  return env.command_manager.get_term(name)  # type: ignore[return-value]
+
+
+class route_progress:
+  """Metres of route completed per second, clipped to +-max_speed.
+
+  Uses "route left" = distance to the current waypoint + the rest of the
+  route after it. That changes smoothly when a waypoint is passed, and over an
+  episode it sums to the route actually covered (potential-based shaping, so
+  it can't be farmed). 0 on the first step after a reset.
+  """
+
+  def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
+    self.prev = torch.zeros(env.num_envs, device=env.device)
+    self.fresh = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
+
+  def __call__(self, env: ManagerBasedRlEnv, command_name: str = "route",
+               max_speed: float = 2.0) -> torch.Tensor:
+    left = _term(env, command_name).route_left()
+    rate = (self.prev - left) / env.step_dt
+    out = torch.where(self.fresh, torch.zeros_like(left), rate.clamp(-max_speed, max_speed))
+    self.prev = left
+    self.fresh[:] = False
+    return out
+
+  def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
+    self.fresh[slice(None) if env_ids is None else env_ids] = True
+
+
+class waypoint_bonus:
+  """One-off bonus per waypoint reached. `final=True`: only the final one
+  (the survivor); `final=False`: only the intermediate ones."""
+
+  def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
+    self.paid_upto = torch.full((env.num_envs,), -1, dtype=torch.long, device=env.device)
+
+  def __call__(self, env: ManagerBasedRlEnv, final: bool, command_name: str = "route") -> torch.Tensor:
+    t = _term(env, command_name)
+    arrived = t.distance_xy() < t.cfg.switch_radius
+    new = arrived & (t.idx > self.paid_upto)
+    self.paid_upto = torch.where(new, t.idx, self.paid_upto)
+    kind = t.is_final() if final else ~t.is_final()
+    return (new & kind).float() / env.step_dt
+
+  def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
+    self.paid_upto[slice(None) if env_ids is None else env_ids] = -1
+
+
+def stand_at_final(env: ManagerBasedRlEnv, command_name: str = "route",
+                   std: float = 0.5, asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """Per second spent calmly at the final waypoint (the survivor)."""
+  asset: Entity = env.scene[asset_cfg.name]
+  v = asset.data.root_link_lin_vel_b[:, :2]
+  wz = asset.data.root_link_ang_vel_b[:, 2]
+  motion = torch.sum(v**2, dim=-1) + 0.25 * wz**2
+  return _term(env, command_name).at_final().float() * torch.exp(-motion / std**2)
+
+
+def route_time_penalty(env: ManagerBasedRlEnv, command_name: str = "route") -> torch.Tensor:
+  """1 per second until the final waypoint is reached (use a negative weight)."""
+  return (~_term(env, command_name).at_final()).float()
+
+
+def heading_to_waypoint(env: ManagerBasedRlEnv, command_name: str = "route",
+                        min_distance: float = 1.0) -> torch.Tensor:
+  """cos(angle to the current waypoint), while further than min_distance."""
+  t = _term(env, command_name)
+  vec = t.vector_b(t.current_w())[:, :2]
+  dist = torch.norm(vec, dim=-1)
+  return vec[:, 0] / dist.clamp(min=1e-6) * (dist > min_distance).float()

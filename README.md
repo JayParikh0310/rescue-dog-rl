@@ -12,7 +12,7 @@ RL course project (Winter 2026–27), VIT Vellore.
 
 - [x] Project setup (uv project, mjlab task plugin)
 - [x] Stage 1: A→B goal reaching on easy terrain (`RescueDog-Goal-Easy-Go1`, test run: 91% reach B)
-- [ ] Stage 2a: follow waypoint routes on easy terrain
+- [x] Stage 2a: follow waypoint routes on easy terrain (`RescueDog-Route-Easy-Go1`, test run: 88% finish routes)
 - [ ] Stage 2b: rubble levels 0–4 with automatic curriculum
 - [ ] Stage 2c: levels 5–8 (gaps, ledges, overhangs, pits/drops)
 - [ ] Stage 3: realistic physics (friction, payload, pushes, loose rubble)
@@ -58,6 +58,9 @@ uv run play <Task-Id> --checkpoint-file logs/rsl_rl/<experiment>/<run>/model_<N>
 uv run python scripts/record_course.py --run-dir logs/rsl_rl/rescue_go1_goal/<run>
 #   add --preview to render one still frame first and check the camera
 
+# Top-down route video: coloured dogs, each with its own coloured route
+uv run python scripts/record_routes.py --run-dir logs/rsl_rl/rescue_go1_route/<run>
+
 # Older free-walking timelapse (velocity task)
 uv run python scripts/record_timelapse.py --run-dir <run-dir>
 ```
@@ -65,6 +68,7 @@ uv run python scripts/record_timelapse.py --run-dir <run-dir>
 | Task id | Stage | What |
 |---|---|---|
 | `RescueDog-Goal-Easy-Go1` | 1 | Walk from A to B (5–8 m) on flat / gently bumpy ground and stay at B |
+| `RescueDog-Route-Easy-Go1` | 2a | Follow a route of 2–5 waypoints (6–30 m) and stay at the last one |
 
 Example (Stage 1, ~12 min):
 

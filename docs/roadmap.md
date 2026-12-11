@@ -13,6 +13,23 @@ whenever the GPU is free. Stage 7 is a stretch goal.
 Stage 4 (final showcase) comes last on purpose: it uses the final, fully
 trained brain.
 
+## One brain, passed along (relay)
+
+The brain's inputs are fixed in Stage 2a. From then on each stage continues
+training the previous stage's brain instead of starting over:
+
+```
+2a (fresh brain) -> 2b continues it -> 2c continues it -> 3 continues it -> final brain
+                                                                             |
+                                     6 (drone) and 4 (showcase) use the final brain
+```
+
+Risk: it may "forget" old skills or adapt slowly. Fix: keep all levels in the
+curriculum rotation and let it explore a bit more at the start of each stage.
+Exception: Stage 7 (multi-dog) adds inputs, so its brain is partly copied
+over rather than continued. "Continue vs fresh" for Stage 3 is a possible
+Stage 5 experiment.
+
 ## Stages
 
 | Stage | Goal | Done when… | Video | Rough time |

@@ -49,3 +49,33 @@ what changed.
     terrain).
   - Sprinting at 2.4 m/s may be risky on rubble; watch it in Stage 2.
   - A 10-iteration smoke-test run (`*_smoke`) is also in the log folder.
+
+## Run 2: Stage 2a test, waypoint routes on easy terrain
+
+- **Date:** 2026-12-11
+- **Task:** `RescueDog-Route-Easy-Go1`: routes of 2–5 waypoints (segments
+  3–6 m, turns up to 100°, 6–30 m total) inside 16 x 16 m tiles, half flat,
+  half gentle bumps; spawn at the tile centre, random heading; random pushes.
+  Per-route time limit = length / 0.6 m/s + 8 s.
+- **Run:** `logs/rsl_rl/rescue_go1_route/2026-12-11_14-09-54_stage2a_test`
+- **New in this stage (final input layout, 593 actor inputs):** current and
+  next waypoint + "is final" flag, route time left, ground scan extended
+  forward (3.0 x 1.6 m, 527 rays, sees ~2.3 m ahead), 18 upward "ceiling"
+  rays for overhangs. Rewards: route progress (potential = distance left
+  along the route), +3 per intermediate waypoint, +15 at the final one,
+  stand at the final one, time penalty, heading to the current waypoint.
+- **Settings:** 1024 envs, PPO Go1 defaults, from scratch, save every 2.
+- **Iterations / time:** 550 iterations, 11 min 56 s, ~16–17k steps/s
+  (1.5 s/iter, about 50% slower than Stage 1 because of the bigger scan).
+  GPU memory 3.8 GB. **GPU was power-capped at 25 W** during this run.
+- **Results during training (with pushes):** route finished 0% (it. 100) ->
+  5% (150) -> 44% (200) -> 67% (300) -> 78% (549); share of route completed
+  84% at the end.
+- **Evaluation of model_549 (512 routes, no pushes, no obs noise):** 88%
+  finish the whole route, 3% fail (fall / leave route), 10% run out of time;
+  median 6.3 s per route (~2.25 m/s along the route, 1.85 m/s walking speed).
+  Same success for 2, 3, 4 and 5 waypoints (85–91%).
+- **Video:** `videos/stage2a_test_routes.mp4` (top-down route video
+  prototype: 8 coloured dogs, own coloured routes, rings, beacons).
+- **Open questions:** what the 10% "ran out of time" dogs do (suspected:
+  circling a waypoint they keep missing); still sprinting.
