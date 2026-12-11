@@ -135,3 +135,41 @@ real 3D pieces from level 2, grey concrete. Checked with
   0% / 0% on levels 0–4. Gate (levels 0–1 > 50%): PASS.
 - Rendering the check is slow on the capped GPU (~15 min, mostly the walk-test
   clip); training doesn't render.
+
+## Run 3: Stage 2b, rubble levels 0–4 with curriculum (2026-12-11)
+
+- **Task:** `RescueDog-Route-Rubble-Go1` (rubble v2, 5 levels x 8 variants,
+  curriculum: promote on finished route, demote under 50%; 3 s end at the
+  survivor; stall penalty; entropy 0.005; turns up to 150°).
+- **Start:** continued the Stage 2a brain (`model_549`), copied to
+  `logs/rsl_rl/rescue_go1_rubble/stage2a_start/`.
+- **Run:** `logs/rsl_rl/rescue_go1_rubble/2026-12-11_17-38-54_stage2b`,
+  iterations 549 -> 3548 (3,000 new), 1024 dogs, save every 5 (601
+  checkpoints, 6.5 GB). **70 min**, ~18k steps/s (1.35 s/iteration, faster
+  than the 1.9 s estimate). Terrain seed 7270 (from env seed 42).
+- **Curriculum (figure `docs/figures/stage2b_level_distribution.png`):**
+  mean level 0.26 -> 1.09 (it. 624) -> 1.80 (1029) -> 2.23 (1506) -> 2.64
+  (3548). Final shares: L0 0%, L1 4%, L2 37%, L3 49%, L4 10% (still rising).
+- **Action noise:** 1.00 -> 0.81, steadily down (the entropy fix worked; in 2a
+  it drifted back to 1.0).
+- **Evaluation** (`scripts/eval_levels.py`, 48 dogs per level, 90 s,
+  no pushes; CSV `docs/results/stage2b_eval.csv`). Reached survivor:
+
+  | Level | 2a brain (before) | 2b, training tiles | 2b, unseen tiles (3 seeds) | 2b with noise, unseen |
+  |---|---|---|---|---|
+  | 0 | 95% | 100% | 100 / 100 / 100% | 99% |
+  | 1 | 67% | 100% | 100 / 100 / 100% | 99% |
+  | 2 | 13% | 82% | 64 / 77 / 80% | 60% |
+  | 3 | 1% | 35% | 30 / 33 / 33% | 24% |
+  | 4 | 0% | 7% | 3 / 6 / 11% | 3% |
+
+  Median ~6–7 s per route at ~2.0–2.3 m/s (1.6–1.9 m/s on levels 3–4).
+- **Overfitting test:** unseen tiles score close to the training tiles
+  (level 2: 74% average vs 82%; level 3: 32% vs 35%; level 4: 7% vs 7%); the
+  spread between unseen seeds (64–80% on level 2) is as large as the gap, so
+  there's no clear sign of memorising.
+- **Why rounds fail on levels 3–4 (final brain, no noise):** level 3: thigh
+  touching rubble 26, fell over 13, trunk/head contact 9, out of time 12;
+  level 4: fell over 60, thigh contact 56, trunk/head 31. Thigh contact ends
+  the round (mjlab's rough-terrain rule), which may be too strict on rubble.
+- **Still sprinting** (~1.9 m/s) into level 3–4 rubble.
