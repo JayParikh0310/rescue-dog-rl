@@ -189,6 +189,20 @@ def rescue_go1_rubble_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.terminations["rested_at_goal"] = TerminationTermCfg(
     func=mdp.rested_at_goal, params={"command_name": "route", "hold_s": 3.0}, time_out=True)
 
+  # (A, after the first 2b run) A thigh brushing rubble no longer ends the round
+  # (mjlab's rough-terrain rule): on rubble that's normal while climbing. It
+  # costs reward instead. Trunk/head contact and falling over still end it.
+  # Watch for knee-walking (reward hacking): pose rewards and this penalty
+  # should prevent it.
+  cfg.terminations.pop("illegal_contact", None)
+  cfg.rewards["thigh_collision"] = RewardTermCfg(
+    func=vel_mdp.self_collision_cost, weight=-0.5,
+    params={"sensor_name": "thigh_ground_touch"})
+
+  # (C) Reward caution: progress pays for speed only up to 1.2 m/s (was 2.0).
+  # The first 2b brain sprinted (~1.9 m/s) into level 3-4 rubble and fell.
+  cfg.rewards["progress"].params["max_speed"] = 1.2
+
   if play:
     cfg.observations["actor"].enable_corruption = False
     cfg.events.pop("push_robot", None)

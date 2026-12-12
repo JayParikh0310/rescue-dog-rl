@@ -173,3 +173,31 @@ real 3D pieces from level 2, grey concrete. Checked with
   level 4: fell over 60, thigh contact 56, trunk/head 31. Thigh contact ends
   the round (mjlab's rough-terrain rule), which may be too strict on rubble.
 - **Still sprinting** (~1.9 m/s) into level 3–4 rubble.
+
+## Run 4: Stage 2b continued, thigh penalty + speed cap (2026-12-12, 00:53–02:23 IST)
+
+- **Changes (env_cfg.py, rubble task only):** (A) thigh touching rubble no
+  longer ends the round, it costs reward (`thigh_collision`, weight −0.5);
+  (C) progress reward pays for speed only up to 1.2 m/s (was 2.0).
+- **Run:** `logs/rsl_rl/rescue_go1_rubble/2026-12-11_19-24-01_stage2b_cont`,
+  resumed from `model_3548`, iterations 3548 -> 6547 (B: 3,000 more), 73 min,
+  ~14k steps/s. Overnight script `logs/overnight_2b_cont.sh`, no interruptions.
+- **Training end:** mean level 2.64 -> 2.99; level 3 52%, level 4 26%
+  (was 10%); action std 0.81 -> 0.69. Thigh penalty tiny (−0.002 per step),
+  so no sign of knee-walking.
+- **Evaluation** (reached survivor, no noise):
+
+  | Level | Run 3 training tiles | **Run 4 training tiles** | Run 4 unseen (3 seeds) | Run 4 with noise, unseen |
+  |---|---|---|---|---|
+  | 0 | 100% | 100% | 100 / 100 / 100% | 100% |
+  | 1 | 100% | 99% | 100 / 100 / 99% | 100% |
+  | 2 | 82% | **91%** | 73 / 85 / 91% | 77% |
+  | 3 | 35% | **58%** | 45 / 49 / 46% | 42% |
+  | 4 | 7% | **13%** | 7 / 13 / 19% | 8% |
+
+  Median speed fell from ~2.1 to ~1.7 m/s (1.4 on level 4); routes take
+  ~8 s instead of ~6.5 s. Fails dropped, but more rounds now run out of time
+  (16–27% on levels 3–4): dogs get stuck rather than fall.
+- **Generalisation:** unseen level 3 is 47% vs 58% on training tiles, a wider
+  gap than in Run 3 (32% vs 35%). Some fitting to the training layouts is
+  starting at level 3; worth watching.
