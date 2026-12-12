@@ -42,3 +42,10 @@ def rested_at_goal(env: ManagerBasedRlEnv, command_name: str = "route",
   (counted as a time-out, not a failure). Still teaches stopping at the
   survivor, without whole minutes of standing (Stage 2b decision)."""
   return _term(env, command_name).time_at_goal >= hold_s
+
+
+def stuck(env: ManagerBasedRlEnv, command_name: str = "route", limit_s: float = 8.0) -> torch.Tensor:
+  """No progress toward the waypoint for `limit_s` seconds: end the round as a
+  failure (it gets the termination penalty and doesn't waste sim time)."""
+  t = _term(env, command_name)
+  return (t.no_progress_time > limit_s) & ~t.finished

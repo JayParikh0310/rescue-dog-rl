@@ -62,3 +62,32 @@ level, and the no-noise dog froze when its waypoint was straight behind it
 (left and right looked equally good). Lowering the bonus lets the noise shrink
 as the dog gets confident.
 Video: "Exploration vs Exploitation" (Hugging Face Deep RL course, Unit 1).
+
+## Curriculum learning, forgetting and rehearsal
+
+Teach easy things first, harder things later, like a school syllabus. In
+legged robots the standard form (Rudin et al. 2021, "Learning to Walk in
+Minutes Using Massively Parallel Deep RL") is a terrain grid: columns are
+skill types (slopes, stairs, obstacles), rows are difficulty, and each robot
+is promoted or demoted by how it did. Learning skills strictly one after
+another causes **catastrophic forgetting** (the network overwrites old skills
+while learning new ones); the fix is **rehearsal**: keep some practice on old
+skills all the time.
+Videos: "Learning to Walk in Minutes Using Massively Parallel Deep
+Reinforcement Learning" (Rudin et al., CoRL 2021, on YouTube). Reading:
+Lilian Weng, "Curriculum for Reinforcement Learning" (blog, 2020).
+
+## Many dogs, one brain
+
+The 1,024 dogs aren't 1,024 learners. They are data collectors for **one shared
+policy**: each PPO update pools all their experience. So splitting dogs across
+different layouts doesn't give separate lessons; the brain sees all of them in
+every update. That's why variety can be maxed from the start, while
+*difficulty* is what gets a curriculum.
+
+## Automatic domain randomisation (ADR)
+
+Randomise physics (friction, mass, motor strength) so the policy works across
+all of them, and widen the ranges only once it copes with the current ones.
+Used by OpenAI to solve a Rubik's cube with a robot hand (2019). Video:
+"Solving Rubik's Cube with a Robot Hand" (OpenAI, YouTube).

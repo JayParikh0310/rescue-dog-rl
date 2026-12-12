@@ -201,3 +201,67 @@ real 3D pieces from level 2, grey concrete. Checked with
 - **Generalisation:** unseen level 3 is 47% vs 58% on training tiles, a wider
   gap than in Run 3 (32% vs 35%). Some fitting to the training layouts is
   starting at level 3; worth watching.
+
+### Diagnostic video of the Run 4 brain (2026-12-12)
+
+`videos/diagnostic/stage2b_cont_levels234.mp4` (`scripts/record_diagnostic.py`,
+unseen seed 2027, 3 dogs per level, 75 s, 12.8 min render at low priority).
+Rounds ended: L2 reached 19 / fell 1; L3 reached 6 / fell 3 / out of time 1;
+L4 reached 2 / fell 4 / body hit 2 / out of time 3. Gait looks normal (no
+knee-walking). Several falls happen on or next to the thin 3D slabs and
+beams; the height scan does see them (rubble pieces are geom group 0, the
+scan's group), but with 10 cm ray spacing their edges are coarse.
+Temporary: delete once the final 2b video exists.
+
+### Replay check of the stuck dogs (2026-12-12)
+
+Re-ran the diagnostic scenario without rendering and measured the level-4
+dogs every 0.5 s (scratch scripts, not kept). GPU physics isn't
+bit-reproducible, so runs drift apart after ~10 s, but the same behaviours
+come back:
+- **Freezing on flat ground:** yellow (and blue in one run) stood still for
+  15+ s, all four feet down, normal body height, nothing taller than 13 cm
+  ahead, the nearest 3D piece 2.6 m away, waypoint 6 m away at ~30–50°. The
+  `stall` penalty *was* active (−1/s) and didn't break it. This is the
+  deterministic "fixed point" freeze from 2a, back again. Matches the eval:
+  timeouts on L3/L4 drop from 16–27% (no noise) to 8–10% (with noise).
+- **Dancing in place:** red jittered for ~6 s (speed 0.3–0.5 m/s, yaw rate
+  swinging ±1–2 rad/s) with the waypoint ~100° to the side and flat ground
+  ahead, getting no closer. The yaw-rate swings count as "turning", so the
+  stall penalty never fired: a loophole.
+- Gait and body height normal: no knee-walking.
+
+## Run 5: Stage 2b round 3, fixes a–e (2026-12-12, 10:08–12:59 IST)
+
+- **Changes:**
+  - (a) `no_progress` penalty (−2/s after 2 s without getting 25 cm closer to the
+    waypoint) replaces `stall`, plus a `stuck` ending after 8 s;
+  - (b) `feet_stumble` trip penalty (−1 per foot hitting a side);
+  - (c) foot-lift targets 10 → 14 cm;
+  - (d) time penalty −0.5 → −0.25, progress paid up to 1.0 m/s;
+  - (e) 16 rubble variants per level.
+- **Run:** `logs/rsl_rl/rescue_go1_rubble/2026-12-12_04-38-33_stage2b_round3`,
+  continued from Run 4's `model_6547`, iterations 6547 -> 12546 (6,000), 2 h
+  51 min, 13.5–16.4k steps/s, 13 GB.
+- **Training:** mean level 2.97 by iteration ~7,000, then flat (level 3 ~47%,
+  level 4 ~28% of dogs). Stuck endings fell 18% -> 12%; falls 61% -> 66% became
+  the main failure. Thigh penalty stayed tiny (no knee-walking).
+- **Evaluation** (3 dogs per tile, 90 s), reached survivor:
+
+  | Level | Run 4, unseen (avg of 3) | **Run 5, seen** | **Run 5, unseen (2027 / 3141 / 5555)** | Run 5 with noise (2027) |
+  |---|---|---|---|---|
+  | 0 | 100% | 100% | 100 / 100 / 100% | 100% |
+  | 1 | 100% | 100% | 100 / 100 / 100% | 100% |
+  | 2 | 83% | 93% | 82 / 92 / 93% | 80% |
+  | 3 | 47% | 61% | 53 / 64 / 64% | 48% |
+  | 4 | 13% | 25% | **21 / 19 / 23%** | 14% |
+
+- **Freeze fixed:** no "out of time" rounds left (stuck dogs now end as
+  failures within 8 s), and no-noise is now *better* than with noise (before,
+  no-noise was hurt by freezing).
+- **Generalisation gap closed:** unseen 60% vs seen 61% on level 3 (Run 4:
+  47% vs 58%), so 16 variants did their job.
+- **Still fast:** median route speed 1.4–1.7 m/s despite progress being paid only
+  up to 1.0 m/s. Arrival and waypoint bonuses plus discounting still reward
+  arriving sooner. A cap alone doesn't slow the dog; it needs an explicit cost.
+- **Level 4 is still mostly falls** (~79%).

@@ -11,9 +11,14 @@ failed (fell / trunk or leg contact / left the route) or ran out of time.
   --stochastic      sample actions with the training noise (default: the
                     brain's best guess, no noise)
 
+  --task skill      the Stage 2b v2 skill-curriculum task: results per skill
+                    (rough / slopes / steps / objects / mixed) x level
+
 Usage:
   uv run python scripts/eval_levels.py --checkpoint <model.pt> --terrain unseen \\
       --csv docs/results/stage2b_eval.csv --label stage2b
+  uv run python scripts/eval_levels.py --task skill --checkpoint <model.pt> \\
+      --terrain unseen --csv docs/results/skill_eval.csv --label skill_v2
 """
 
 from __future__ import annotations
@@ -32,9 +37,14 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
-from rescue_dog.tasks.route.env_cfg import RUBBLE_VARIANTS, rubble_route_terrain_cfg
+from rescue_dog.tasks.route.env_cfg import (
+  RUBBLE_VARIANTS,
+  SKILL_COLUMNS,
+  rubble_route_terrain_cfg,
+  skill_route_terrain_cfg,
+)
 
-TASK = "RescueDog-Route-Rubble-Go1"
+TASKS = {"rubble": "RescueDog-Route-Rubble-Go1", "skill": "RescueDog-Route-Skill-Go1"}
 LEVELS = 5
 TRAIN_ENV_SEED = 42
 UNSEEN_TERRAIN_SEED = 2027
@@ -50,6 +60,7 @@ def training_terrain_seed(env_seed: int = TRAIN_ENV_SEED) -> int:
 def parse_args():
   p = argparse.ArgumentParser()
   p.add_argument("--checkpoint", required=True)
+  p.add_argument("--task", choices=list(TASKS), default="rubble")
   p.add_argument("--terrain", choices=["seen", "unseen"], default="seen")
   p.add_argument("--stochastic", action="store_true")
   p.add_argument("--terrain-seed", type=int, default=None, help="override the unseen terrain seed")
@@ -67,11 +78,19 @@ def main():
     seed = training_terrain_seed()
   else:
     seed = a.terrain_seed if a.terrain_seed is not None else UNSEEN_TERRAIN_SEED
+  TASK = TASKS[a.task]
   cfg = load_env_cfg(TASK, play=True)  # no pushes, no observation noise
-  cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=RUBBLE_VARIANTS, seed=seed)
+  if a.task == "skill":
+    columns = SKILL_COLUMNS
+    cfg.scene.terrain.terrain_generator = skill_route_terrain_cfg(seed=seed)
+  else:
+    columns = ("mixed",) * RUBBLE_VARIANTS
+    cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=RUBBLE_VARIANTS, seed=seed)
+  NCOL = len(columns)
+  types = sorted(set(columns), key=columns.index)
   cfg.curriculum = {}
   per_tile = a.dogs_per_tile
-  n = LEVELS * RUBBLE_VARIANTS * per_tile
+  n = LEVELS * NCOL * per_tile
   cfg.scene.num_envs = n
   cfg.commands["route"].debug_vis = False
   dev = "cuda:0"
@@ -79,8 +98,8 @@ def main():
   env = RslRlVecEnvWrapper(base)
   ter = base.scene.terrain
   tile = torch.arange(n, device=dev) // per_tile
-  ter.terrain_levels[:] = tile // RUBBLE_VARIANTS
-  ter.terrain_types[:] = tile % RUBBLE_VARIANTS
+  ter.terrain_levels[:] = tile // NCOL
+  ter.terrain_types[:] = tile % NCOL
   base.scene.env_origins[:] = ter.terrain_origins[ter.terrain_levels, ter.terrain_types]
   env.reset()
 
@@ -91,12 +110,15 @@ def main():
   route = base.command_manager.get_term("route")
   tm = base.termination_manager
 
-  lv_of = (tile // RUBBLE_VARIANTS).cpu().numpy()
-  reached = np.zeros(LEVELS, int)
-  failed = np.zeros(LEVELS, int)
-  timed_out = np.zeros(LEVELS, int)
-  times: list[list[float]] = [[] for _ in range(LEVELS)]
-  speeds: list[list[float]] = [[] for _ in range(LEVELS)]
+  col_type = np.array([types.index(c) for c in columns])
+  tile_np = tile.cpu().numpy()
+  lv_of = col_type[tile_np % NCOL] * LEVELS + tile_np // NCOL  # group = (skill, level)
+  G = len(types) * LEVELS
+  reached = np.zeros(G, int)
+  failed = np.zeros(G, int)
+  timed_out = np.zeros(G, int)
+  times: list[list[float]] = [[] for _ in range(G)]
+  speeds: list[list[float]] = [[] for _ in range(G)]
   arrived = torch.zeros(n, dtype=torch.bool, device=dev)
   steps = int(a.seconds / base.step_dt)
   obs = env.get_observations()
@@ -123,21 +145,26 @@ def main():
         arrived[d] = False
 
   mode = "with noise" if a.stochastic else "no noise"
-  print(f"\n{a.label}  terrain={a.terrain} (seed {seed})  {mode}  "
-        f"{per_tile * RUBBLE_VARIANTS} dogs per level, {a.seconds:.0f} s")
-  print("level | rounds | reached survivor | failed | out of time | median time | median speed")
+  print(f"\n{a.label}  task={a.task}  terrain={a.terrain} (seed {seed})  {mode}  "
+        f"{per_tile} dogs per tile, {a.seconds:.0f} s")
+  print(("skill   " if a.task == "skill" else "") +
+        "level | rounds | reached survivor | failed | out of time | median time | median speed")
   rows = []
-  for lv in range(LEVELS):
-    ended = reached[lv] + failed[lv] + timed_out[lv]
+  for gi in range(G):
+    lv, sk = gi % LEVELS, types[gi // LEVELS]
+    ended = reached[gi] + failed[gi] + timed_out[gi]
     r = dict(label=a.label, checkpoint=a.checkpoint, terrain=a.terrain, terrain_seed=seed,
-             mode=mode, level=lv, rounds=int(ended),
-             success=round(reached[lv] / max(ended, 1), 3),
-             fail=round(failed[lv] / max(ended, 1), 3),
-             timeout=round(timed_out[lv] / max(ended, 1), 3),
-             median_time_s=round(float(np.median(times[lv])), 2) if times[lv] else "",
-             median_speed_mps=round(float(np.median(speeds[lv])), 2) if speeds[lv] else "")
+             mode=mode, skill=sk, level=lv, rounds=int(ended),
+             success=round(reached[gi] / max(ended, 1), 3),
+             fail=round(failed[gi] / max(ended, 1), 3),
+             timeout=round(timed_out[gi] / max(ended, 1), 3),
+             median_time_s=round(float(np.median(times[gi])), 2) if times[gi] else "",
+             median_speed_mps=round(float(np.median(speeds[gi])), 2) if speeds[gi] else "")
+    if a.task == "rubble":
+      r.pop("skill")
     rows.append(r)
-    print(f"  {lv}   | {ended:6d} | {r['success']:16.0%} | {r['fail']:6.0%} | {r['timeout']:11.0%}"
+    prefix = f"{sk:8s} " if a.task == "skill" else "  "
+    print(f"{prefix}{lv}   | {ended:6d} | {r['success']:16.0%} | {r['fail']:6.0%} | {r['timeout']:11.0%}"
           f" | {r['median_time_s']!s:>11} | {r['median_speed_mps']!s:>12}")
   if a.csv:
     path = Path(a.csv)

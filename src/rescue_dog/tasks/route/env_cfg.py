@@ -145,7 +145,7 @@ def rescue_go1_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
 # --- Stage 2b: rubble levels 0-4 with a curriculum -------------------------
 
-RUBBLE_VARIANTS = 8
+RUBBLE_VARIANTS = 16  # was 8 until Run 4 (more variety against overfitting)
 """Columns of the terrain grid. Each column is an independent random draw of
 every level, so a dog changes layout each time it is moved to another tile."""
 
@@ -203,9 +203,112 @@ def rescue_go1_rubble_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   # The first 2b brain sprinted (~1.9 m/s) into level 3-4 rubble and fell.
   cfg.rewards["progress"].params["max_speed"] = 1.2
 
+  # Round 3 of Stage 2b (after the diagnostic video + replay, 2026-12-12):
+  # (a) progress-based "no progress" penalty replaces stall (dogs froze with
+  #     stall active, and "danced" in place, which stall counted as turning);
+  #     no progress for 8 s ends the round as a failure.
+  cfg.rewards.pop("stall", None)
+  cfg.rewards["no_progress"] = RewardTermCfg(func=mdp.no_progress, weight=-2.0,
+                                             params={"command_name": "route", "grace_s": 2.0})
+  cfg.terminations["stuck"] = TerminationTermCfg(func=mdp.stuck,
+                                                 params={"command_name": "route", "limit_s": 8.0})
+  # (b) trip penalty: feet hitting the side of columns/pipes/blocks.
+  cfg.rewards["feet_stumble"] = RewardTermCfg(func=mdp.feet_stumble, weight=-1.0,
+                                              params={"sensor_name": "feet_ground_contact"})
+  # (c) lift the feet higher on rubble (flat-ground default was 10 cm).
+  cfg.rewards["foot_clearance"].params["target_height"] = 0.14
+  cfg.rewards["foot_swing_height"].params["target_height"] = 0.14
+  # (d) less pressure to rush: smaller time penalty, progress paid up to 1.0 m/s.
+  cfg.rewards["time_penalty"].weight = -0.25
+  cfg.rewards["progress"].params["max_speed"] = 1.0
+
   if play:
     cfg.observations["actor"].enable_corruption = False
     cfg.events.pop("push_robot", None)
     cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=3)
     cfg.scene.terrain.max_init_terrain_level = None
+  return cfg
+
+
+# --- Stage 2b v2: skill curriculum, fresh brain with memory ------------------
+# Design: docs/design_skill_curriculum.md (approved 2026-12-12).
+
+SKILL_COLUMNS: tuple[str, ...] = (
+  ("rough",) * 3 + ("slopes",) * 3 + ("steps",) * 3 + ("objects",) * 3 + ("mixed",) * 4
+)
+"""Terrain columns: 3 per single skill, 4 of mixed rubble (the final exam)."""
+SKILL_TYPES: tuple[str, ...] = ("rough", "slopes", "steps", "objects", "mixed")
+PHASE1_SHARE = {"rough": 0.2, "slopes": 0.2, "steps": 0.2, "objects": 0.2, "mixed": 0.2}
+PHASE2_SHARE = {"rough": 0.1125, "slopes": 0.1125, "steps": 0.1125, "objects": 0.1125,
+                "mixed": 0.55}
+HISTORY_STEPS = 6
+"""Body readings from the last 6 control steps (0.12 s) go into the actor."""
+
+
+def skill_route_terrain_cfg(num_rows: int = 5, columns: tuple[str, ...] = SKILL_COLUMNS,
+                            seed: int | None = None) -> TerrainGeneratorCfg:
+  """Rows = levels 0..4, columns = skill types. `proportion` sets the phase-1
+  share of dogs per column (each type's share split over its columns)."""
+  from rescue_dog.terrains.rubble import RubbleTerrainCfg
+
+  per_type = {t: columns.count(t) for t in set(columns)}
+  return TerrainGeneratorCfg(
+    size=TILE_SIZE,
+    border_width=10.0,
+    num_rows=num_rows,
+    num_cols=len(columns),
+    curriculum=True,
+    seed=seed,
+    sub_terrains={
+      f"{t}_{c}": RubbleTerrainCfg(proportion=PHASE1_SHARE[t] / per_type[t],
+                                   max_level=num_rows - 1, skill=t)
+      for c, t in enumerate(columns)
+    },
+    add_lights=True,
+  )
+
+
+def rescue_go1_skill_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Stage 2b v2. Starts from the Stage 2b round-3 setup (rewards, terminations,
+  sensors), then: skill columns, two-phase curriculum, short memory, slow and
+  careful walking, hard starts."""
+  cfg = rescue_go1_rubble_route_env_cfg(play=False)
+  assert cfg.scene.terrain is not None
+  cfg.scene.terrain.terrain_generator = skill_route_terrain_cfg()
+  cfg.scene.terrain.max_init_terrain_level = 0  # fresh brain: everyone starts at level 0
+
+  cfg.curriculum = {
+    "terrain_levels": CurriculumTermCfg(func=mdp.route_terrain_levels,
+                                        params={"command_name": "route"}),
+    "skill_phase": CurriculumTermCfg(func=mdp.skill_phase, params={
+      "columns": SKILL_COLUMNS, "phase2_share": PHASE2_SHARE,
+      "switch_iteration": 4000, "early_iteration": 1500, "early_level": 3.0,
+      "steps_per_iteration": 24}),
+  }
+
+  # Memory: the actor sees its last HISTORY_STEPS body readings (fresh brain, so
+  # the input layout may change here). The critic keeps the current readings.
+  actor = cfg.observations["actor"].terms
+  for name in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions"):
+    actor[name] = replace(actor[name], history_length=HISTORY_STEPS, flatten_history_dim=True)
+
+  # Slow and careful by design.
+  cfg.rewards["progress"].params["max_speed"] = 0.6
+  cfg.rewards["time_penalty"].weight = -0.1
+  route = cfg.commands["route"]
+  assert isinstance(route, mdp.RouteCommandCfg)
+  route.min_avg_speed = 0.4  # route time limits sized for slow walking
+  # Less pull towards the standing pose: climbing needs big leg motions.
+  cfg.rewards["pose"].weight = 0.2
+  # Hard starts: a quarter of the rounds start somewhere along the route
+  # (gentle, piece-free ground) instead of on the spawn platform.
+  route.hard_start_prob = 0.25
+
+  if play:
+    cfg.observations["actor"].enable_corruption = False
+    cfg.events.pop("push_robot", None)
+    cfg.scene.terrain.terrain_generator = skill_route_terrain_cfg(columns=SKILL_TYPES)
+    cfg.scene.terrain.max_init_terrain_level = None
+    cfg.curriculum = {}
+    route.hard_start_prob = 0.0
   return cfg

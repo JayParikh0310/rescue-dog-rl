@@ -107,3 +107,45 @@ Stage 5 experiment.
 - **Checked before training (Jay's request):** `scripts/rubble_gallery.py`
   → `videos/rubble_check/` (gallery, close-ups, stats, 2a-brain walk test).
 
+
+## Stage 2b, next round (agreed 2026-12-12)
+
+Results so far: Run 3 (L3 35%, L4 7%), Run 4 with the thigh penalty and
+speed cap (L3 58% seen / ~47% unseen, L4 13%). Levels 3–4 fail mainly
+because waypoints ignore the terrain (routes straight over 1–1.5 m piles,
+16–27% of rounds time out stuck), level 4 steps (21–26 cm) are near the Go1's
+limit, little practice time on level 4, and the brain has no memory.
+
+1. **Diagnostic video** (`scripts/record_diagnostic.py`, levels 2–4, wide +
+   follow camera, failure reason labels) to confirm the failure modes.
+   Delete it once the final 2b video exists (Jay's request, saves space).
+2. **16 rubble variants per level** (was 8), to close the seen/unseen gap.
+   Then stop adding variety: this is a training environment, it doesn't
+   need to be exactly real.
+3. **Terrain-aware routes:** waypoints follow a path whose steps stay
+   climbable for that level (grid A* on the heightfield). This is the
+   drone's first-pass planner, built now and reused in Stage 6.
+4. One combined overnight run from the Run 4 brain (~6,000 iterations,
+   ~2.5 h), then the usual evaluation (seen, 3 unseen seeds, with noise).
+
+Expectation (rough): L3 ~70–80%, L4 ~35–50% with terrain-aware routes;
+16 variants alone mainly narrows the overfitting gap. Level 4 stays a
+"stretch" level; report per-obstacle reliability as well as route success.
+
+## Stage 6 addition: dog asks the drone for help (Jay's idea, 2026-12-12)
+
+- The drone's first path comes from a **coarse, high-altitude map** (low
+  resolution, small ledges blurred), so it is sometimes wrong. Otherwise
+  help would never be needed.
+- **Stuck trigger (rule-based first):** almost no progress toward the
+  waypoint for ~3–4 s while upright → the dog calls the drone.
+- The drone flies over, scans an **accurate local map**, marks the blocking
+  spot as impassable and **re-plans with A*** from the dog's position; the dog
+  gets new waypoints. Train with random mid-round reroutes so the dog
+  handles sudden route changes.
+- **Stretch:** a learned "call drone" action with a cost per call, so RL learns
+  *when* asking is worth it (learning to ask for help).
+- **Report table:** dog alone vs drone path vs drone path + help: success,
+  time to survivor, number of help calls.
+- **Video:** dog stops at a ledge, drone marker flies over, new path line
+  appears, dog goes around.

@@ -38,3 +38,62 @@ def route_terrain_levels(env: ManagerBasedRlEnv, env_ids: torch.Tensor,
   for lv in range(n_levels):
     out[f"share_level_{lv}"] = (terrain.terrain_levels == lv).float().mean()
   return out
+
+
+def skill_phase(env: ManagerBasedRlEnv, env_ids: torch.Tensor, columns: tuple[str, ...],
+                phase2_share: dict[str, float], switch_iteration: int = 4000,
+                early_iteration: int = 1500, early_level: float = 3.0,
+                steps_per_iteration: int = 24) -> dict[str, torch.Tensor]:
+  """Stage 2b v2, two phases (docs/design_skill_curriculum.md).
+
+  Phase 1: dogs stay on the skill column they were spawned on (shares from the
+  terrain's `proportion`). Phase 2 starts at `switch_iteration`, or earlier
+  (from `early_iteration`) once dogs on the single-skill columns average
+  level >= `early_level`. From then on each dog, at its next reset, is moved to
+  a column drawn from `phase2_share` (mostly mixed rubble, the rest keeps
+  rehearsing the single skills), keeping its level. Must run after
+  `route_terrain_levels`.
+  """
+  terrain = env.scene.terrain
+  assert terrain is not None and terrain.terrain_origins is not None
+  dev = env.device
+  st = getattr(env, "_rd_skill_phase", None)
+  if st is None:
+    types = sorted(set(columns), key=columns.index)
+    col_type = torch.tensor([types.index(c) for c in columns], device=dev)
+    st = {"types": types, "col_type": col_type, "phase": 1,
+          "moved": torch.zeros(env.num_envs, dtype=torch.bool, device=dev), "target": None}
+    env._rd_skill_phase = st  # type: ignore[attr-defined]
+  types, col_type = st["types"], st["col_type"]
+  levels = terrain.terrain_levels
+  dog_type = col_type[terrain.terrain_types]
+
+  if st["phase"] == 1:
+    it = env.common_step_counter // steps_per_iteration
+    single = dog_type != types.index("mixed")
+    skill_level = levels[single].float().mean() if single.any() else levels.float().mean()
+    if it >= switch_iteration or (it >= early_iteration and float(skill_level) >= early_level):
+      st["phase"] = 2
+      w = torch.tensor([phase2_share[t] for t in types], device=dev)
+      new_type = torch.multinomial(w, env.num_envs, replacement=True)
+      target = torch.empty(env.num_envs, dtype=torch.long, device=dev)
+      for k in range(len(types)):
+        cols = torch.nonzero(col_type == k).flatten()
+        m = new_type == k
+        target[m] = cols[torch.randint(len(cols), (int(m.sum()),), device=dev)]
+      st["target"] = target
+
+  if st["phase"] == 2 and len(env_ids) > 0:
+    ids = env_ids[~st["moved"][env_ids]]
+    if len(ids) > 0:
+      terrain.terrain_types[ids] = st["target"][ids]
+      env.scene.env_origins[ids] = terrain.terrain_origins[levels[ids], terrain.terrain_types[ids]]
+      st["moved"][ids] = True
+      dog_type = col_type[terrain.terrain_types]
+
+  out: dict[str, torch.Tensor] = {"phase": torch.tensor(float(st["phase"]), device=dev)}
+  for k, t in enumerate(types):
+    m = dog_type == k
+    out[f"share_{t}"] = m.float().mean()
+    out[f"level_{t}"] = levels[m].float().mean() if m.any() else torch.tensor(0.0, device=dev)
+  return out

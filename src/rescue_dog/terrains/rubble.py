@@ -53,6 +53,44 @@ tiles meet without a wall (v2 had up to 33 cm walls at tile borders)."""
 SPAWN_CLEAR = 2.0
 """Radius (m) around the tile centre kept lightly rough and free of big things."""
 
+# --- skill tiles (Stage 2b v2, docs/design_skill_curriculum.md) ---------------
+# The same builder makes single-skill tiles by switching its parts on and off.
+# "mixed" is the original generator, unchanged (the final exam).
+
+
+@dataclass(frozen=True)
+class Skill:
+  mound_level_cap: int = MAX_LEVEL
+  """Mounds never taller than this level's MOUND_H (1 = gentle ground only)."""
+  mound_radius: tuple[float, ...] | None = None
+  """Per level: pile radius / pile height (smaller = steeper). None = 3.0-4.2."""
+  floor: str = "full"  # "full" debris floor | "grit" (fine, low chunks only)
+  floor_level_cap: int = MAX_LEVEL
+  block_prob: tuple[float, ...] = BLOCK_PROB
+  block_cap: tuple[float, ...] = STEP_CAP
+  objects_per_patch: tuple[float, ...] = OBJECTS_PER_PATCH
+  all_kinds: bool = False
+  """Pipes, slabs, chunks and beams (and columns from level 3) at every level."""
+
+
+NO_BLOCKS = (0.0,) * 5
+NO_OBJECTS = (0.0,) * 5
+SKILLS: dict[str, Skill] = {
+  "mixed": Skill(),
+  # dense, lumpy debris floor on gentle ground
+  "rough": Skill(mound_level_cap=1, block_prob=NO_BLOCKS, objects_per_patch=NO_OBJECTS),
+  # piles up and down, steeper and taller per level; fine grit, nothing else
+  "slopes": Skill(mound_radius=(6.0, 5.0, 4.2, 3.6, 3.0), floor="grit",
+                  block_prob=NO_BLOCKS, objects_per_patch=NO_OBJECTS),
+  # step-ups and step-downs onto blocks and slabs lying on gentle ground
+  "steps": Skill(mound_level_cap=1, floor="grit", block_prob=(0.6, 0.8, 1.0, 1.0, 1.0),
+                 block_cap=(0.05, 0.10, 0.15, 0.19, 0.23), objects_per_patch=NO_OBJECTS),
+  # real 3D pieces on level-1 ground: ~2 -> ~20 per tile
+  "objects": Skill(mound_level_cap=1, floor_level_cap=1, block_prob=NO_BLOCKS,
+                   objects_per_patch=(0.05, 0.14, 0.25, 0.36, 0.48), all_kinds=True),
+}
+
+
 CONCRETE = ((0.56, 0.55, 0.52), (0.48, 0.47, 0.45), (0.62, 0.60, 0.56), (0.42, 0.41, 0.40))
 RUST = ((0.45, 0.30, 0.20), (0.36, 0.27, 0.22))
 
@@ -94,8 +132,9 @@ class RubbleTile:
 
 class _Builder:
   def __init__(self, level: int, size: float, rng: np.random.Generator, res: float,
-               patch: float, p_level: float, p_below: float):
+               patch: float, p_level: float, p_below: float, skill: Skill | None = None):
     self.size, self.res, self.rng, self.patch = size, res, rng, patch
+    self.skill = skill or SKILLS["mixed"]
     n = int(round(size / res))
     self.n = n
     coords = (np.arange(n) + 0.5) * res
@@ -131,8 +170,11 @@ class _Builder:
     pile = np.zeros_like(self.h)
     for _ in range(MOUNDS_PER_TILE[level]):
       x, y = rng.uniform(1.0, self.size - 1.0, 2)
-      hgt = rng.uniform(*MOUND_H[self.lv(x, y)])
-      rad = max(hgt * rng.uniform(3.0, 4.2), 1.2)  # keeps slopes below ~30 deg
+      lv = min(self.lv(x, y), self.skill.mound_level_cap)
+      hgt = rng.uniform(*MOUND_H[lv])
+      f = self.skill.mound_radius
+      factor = rng.uniform(3.0, 4.2) if f is None else f[lv] * rng.uniform(0.9, 1.1)
+      rad = max(hgt * factor, 1.2)  # radius >= 3 x height keeps slopes below ~30 deg
       d = np.hypot(self.X - x, self.Y - y) / rad
       pile = np.maximum(pile, hgt * np.clip(1 - d**2, 0, None) ** 1.5)
     wave = ndimage.gaussian_filter(rng.normal(size=self.h.shape), sigma=20)
@@ -167,10 +209,11 @@ class _Builder:
     dmax = max(FLOOR_DENSITY)
     n = int(self.size**2 * dmax)
     for x, y in zip(rng.uniform(0, self.size, n), rng.uniform(0, self.size, n)):
-      lvl = self.lv(x, y)
-      if rng.random() > FLOOR_DENSITY[lvl] / dmax:
+      lvl = min(self.lv(x, y), self.skill.floor_level_cap)
+      grit = self.skill.floor == "grit"
+      if rng.random() > (2.0 if grit else FLOOR_DENSITY[lvl]) / dmax:
         continue
-      hr = (0.01, 0.025) if self.near_spawn(x, y, -0.8) else FLOOR_CHUNK_H[lvl]
+      hr = (0.01, 0.025) if grit or self.near_spawn(x, y, -0.8) else FLOOR_CHUNK_H[lvl]
       self._drape(x, y, rng.uniform(0.04, 0.12), rng.uniform(0.04, 0.12),
                   rng.uniform(0, np.pi), rng.uniform(*hr))
     self.h += rng.uniform(0, 0.01, self.h.shape)  # grit
@@ -181,7 +224,7 @@ class _Builder:
     for a in range(k):
       for b in range(k):
         lvl = int(self.levels[a, b])
-        if rng.random() > BLOCK_PROB[lvl]:
+        if rng.random() > self.skill.block_prob[lvl]:
           continue
         for _ in range(rng.integers(1, 3 + lvl)):
           x, y = a * p + rng.uniform(0.2, p - 0.2), b * p + rng.uniform(0.2, p - 0.2)
@@ -191,7 +234,7 @@ class _Builder:
           hu = rng.uniform(0.3, 0.7) if big else rng.uniform(0.08, 0.25)
           hv = rng.uniform(0.2, 0.5) if big else rng.uniform(0.06, 0.2)
           self._drape(x, y, hu, hv, rng.uniform(0, np.pi),
-                      rng.uniform(0.5, 0.8) * STEP_CAP[lvl])
+                      rng.uniform(0.5, 0.8) * self.skill.block_cap[lvl])
 
   # --- layer 2: real 3D pieces --------------------------------------------------
 
@@ -201,12 +244,12 @@ class _Builder:
     for a in range(k):
       for b in range(k):
         lvl = int(self.levels[a, b])
-        lam = OBJECTS_PER_PATCH[lvl]
+        lam = self.skill.objects_per_patch[lvl]
         for _ in range(rng.poisson(lam) if lam > 0 else 0):
           x, y = a * p + rng.uniform(0.3, p - 0.3), b * p + rng.uniform(0.3, p - 0.3)
           if self.near_spawn(x, y, 0.5):
             continue
-          kinds = ["pipe", "slab", "chunk"] + (["beam"] if lvl >= 3 else [])
+          kinds = ["pipe", "slab", "chunk"] + (["beam"] if lvl >= 3 or self.skill.all_kinds else [])
           getattr(self, f"_p_{kinds[rng.integers(len(kinds))]}")(x, y, lvl)
 
   def _rgb(self, table):
@@ -217,7 +260,7 @@ class _Builder:
   def _p_pipe(self, x, y, lvl):
     """Pipe (thin, rusty) or column (thick, concrete) lying half-buried."""
     rng, cap = self.rng, STEP_CAP[lvl]
-    column = lvl >= 4 and rng.random() < 0.5
+    column = (lvl >= 4 or (self.skill.all_kinds and lvl >= 3)) and rng.random() < 0.5
     r = rng.uniform(0.12, 0.2) if column else rng.uniform(0.04, 0.08)
     exposed = min(2 * r, cap * rng.uniform(0.6, 1.0))
     z = self.ground(x, y) + exposed - r
@@ -260,8 +303,8 @@ class _Builder:
 
 def build_rubble(level: int, size: float, rng: np.random.Generator, res: float = 0.05,
                  patch: float = 2.0, p_level: float = 0.5, p_below: float = 0.2,
-                 objects: bool = True, border: float = 0.3) -> RubbleTile:
-  b = _Builder(level, size, rng, res, patch, p_level, p_below)
+                 objects: bool = True, border: float = 0.3, skill: str = "mixed") -> RubbleTile:
+  b = _Builder(level, size, rng, res, patch, p_level, p_below, SKILLS[skill])
   b.mounds(level)
   b.floor_debris()
   b.blocks()
@@ -314,13 +357,15 @@ class RubbleTerrainCfg(SubTerrainCfg):
   p_below: float = 0.2
   objects: bool = True
   """Add the real 3D pieces (pipes, slabs, beams, chunks)."""
+  skill: str = "mixed"
+  """Which skill this tile trains (SKILLS); "mixed" = the original generator."""
 
   def function(self, difficulty: float, spec: mujoco.MjSpec,
                rng: np.random.Generator) -> TerrainOutput:
     level = int(round(difficulty * self.max_level))
     assert abs(self.size[0] - self.size[1]) < 1e-6, "rubble tiles must be square"
     tile = build_rubble(level, self.size[0], rng, self.horizontal_scale, self.patch_size,
-                        self.p_level, self.p_below, self.objects)
+                        self.p_level, self.p_below, self.objects, skill=self.skill)
     h = tile.heights
     low = float(h.min())
     units = np.rint((h - low) / self.vertical_scale).astype(np.int32)

@@ -29,6 +29,9 @@ if TYPE_CHECKING:
   from mjlab.viewer.debug_visualizer import DebugVisualizer
 
 
+PROGRESS_STEP = 0.25  # m closer to the waypoint that counts as progress
+
+
 class RouteCommand(CommandTerm):
   cfg: RouteCommandCfg
 
@@ -48,6 +51,13 @@ class RouteCommand(CommandTerm):
     self.intent_b = torch.zeros(n, 3, device=dev)
     self.finished = torch.zeros(n, dtype=torch.bool, device=dev)
     self.time_at_goal = torch.zeros(n, device=dev)  # seconds since the final waypoint was reached
+    # "No progress" timer (Stage 2b round 3): seconds since the dog last got
+    # PROGRESS_STEP closer to its current waypoint. Freezing and dancing on the
+    # spot both keep it running; reset on every new waypoint and every round.
+    self.no_progress_time = torch.zeros(n, device=dev)
+    self._ref_dist = torch.full((n,), 1.0e9, device=dev)
+    self._prev_idx = torch.zeros(n, dtype=torch.long, device=dev)
+    self.hard_started = torch.zeros(n, dtype=torch.bool, device=dev)
 
     self.metrics["success"] = torch.zeros(n, device=dev)
     self.metrics["waypoints_reached_frac"] = torch.zeros(n, device=dev)
@@ -150,10 +160,129 @@ class RouteCommand(CommandTerm):
     self.idx[env_ids] = 0
     self.finished[env_ids] = False
     self.time_at_goal[env_ids] = 0.0
+    self.no_progress_time[env_ids] = 0.0
+    self._ref_dist[env_ids] = 1.0e9
+    self._prev_idx[env_ids] = 0
+    self.hard_started[env_ids] = False
     length = first_leg + rem[:, 0]
     self.route_length[env_ids] = length
     self.time_limit[env_ids] = length / cfg.min_avg_speed + cfg.time_margin_s
     self.metrics["route_length"][env_ids] = length
+    if cfg.hard_start_prob > 0:
+      self._hard_start(env_ids)
+
+  # --- hard starts (Stage 2b v2) ---------------------------------------------
+
+  def _build_ground(self) -> None:
+    """Per-tile heightfields and 3D-piece positions, for picking start spots."""
+    import mujoco
+    import numpy as np
+
+    ter = self._env.scene.terrain
+    m = self._env.sim.mj_model
+    d = mujoco.MjData(m)
+    mujoco.mj_kinematics(m, d)
+    origins = ter.terrain_origins.cpu().numpy()  # [rows, cols, 3]
+    rows, cols = origins.shape[:2]
+    flat_o = origins.reshape(-1, 3)[:, :2]
+    tiles, half, res = {}, None, None
+    pieces: dict[int, list] = {}
+    for g in range(m.ngeom):
+      if mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, int(m.geom_bodyid[g])) != "terrain":
+        continue
+      xy = d.geom_xpos[g][:2]
+      k = int(np.argmin(np.linalg.norm(flat_o - xy, axis=1)))
+      if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_HFIELD:
+        hf = m.geom_dataid[g]
+        nr, nc = int(m.hfield_nrow[hf]), int(m.hfield_ncol[hf])
+        adr = m.hfield_adr[hf]
+        h = m.hfield_data[adr:adr + nr * nc].reshape(nr, nc) * m.hfield_size[hf][2] + d.geom_xpos[g][2]
+        tiles[k] = h.T  # back to [x, y]
+        half = float(m.hfield_size[hf][0])
+        res = 2 * half / nc
+      else:
+        pieces.setdefault(k, []).append((xy[0], xy[1], float(m.geom_rbound[g])))
+    n = next(iter(tiles.values())).shape[0]
+    grid = np.zeros((rows * cols, n, n), dtype=np.float32)
+    for k, h in tiles.items():
+      grid[k] = h
+    pmax = max([len(v) for v in pieces.values()] + [1])
+    pc = np.full((rows * cols, pmax, 3), [1e6, 1e6, 0.0], dtype=np.float32)
+    for k, v in pieces.items():
+      pc[k, :len(v)] = v
+    dev = self.device
+    self._ground = torch.tensor(grid, device=dev)
+    self._pieces = torch.tensor(pc, device=dev)
+    self._tile_half, self._tile_res, self._tile_cols = half, res, cols
+
+  def _hard_start(self, env_ids: torch.Tensor) -> None:
+    """Move some resetting dogs to a gentle, piece-free spot along their route,
+    facing roughly towards the next waypoint, so rare situations (right in
+    front of a ledge or column) get practised. Falls back to the normal start
+    when no good spot is found."""
+    cfg, dev = self.cfg, self.device
+    pick = env_ids[torch.rand(len(env_ids), device=dev) < cfg.hard_start_prob]
+    if len(pick) == 0:
+      return
+    if not hasattr(self, "_ground"):
+      self._build_ground()
+    ter = self._env.scene.terrain
+    n, tries = len(pick), 8
+    tile = ter.terrain_levels[pick] * self._tile_cols + ter.terrain_types[pick]
+    centre = self._env.scene.env_origins[pick, :2]
+    count = self.num_waypoints[pick]
+    leg = (torch.rand(n, tries, device=dev) * count.unsqueeze(1)).long()  # 0..count-1
+    wps = self.waypoints_w[pick, :, :2]  # [n, k, 2]
+    end = torch.gather(wps, 1, leg.unsqueeze(-1).expand(-1, -1, 2))
+    prev = torch.gather(wps, 1, (leg - 1).clamp(min=0).unsqueeze(-1).expand(-1, -1, 2))
+    prev = torch.where((leg == 0).unsqueeze(-1), centre.unsqueeze(1), prev)
+    u = torch.empty(n, tries, 1, device=dev).uniform_(0.25, 0.85)
+    cand = prev + u * (end - prev)  # [n, tries, 2]
+
+    # ground under a 0.4 x 0.4 m footprint (5 x 5 samples)
+    g = self._ground[tile]  # [n, N, N]
+    N = g.shape[-1]
+    off = torch.linspace(-0.2, 0.2, 5, device=dev)
+    ox, oy = torch.meshgrid(off, off, indexing="ij")
+    local = cand - (centre.unsqueeze(1) - self._tile_half)  # tile-local
+    ix = ((local[..., 0:1] + ox.flatten()) / self._tile_res).long().clamp(0, N - 1)
+    iy = ((local[..., 1:2] + oy.flatten()) / self._tile_res).long().clamp(0, N - 1)
+    rows = torch.arange(n, device=dev).view(n, 1, 1)
+    hs = g[rows, ix, iy]  # [n, tries, 25]
+    flat_ok = (hs.max(-1).values - hs.min(-1).values) < cfg.hard_start_flat
+    pcs = self._pieces[tile]  # [n, P, 3]
+    gap = torch.norm(cand.unsqueeze(2) - pcs[:, None, :, :2], dim=-1) - pcs[:, None, :, 2]
+    clear_ok = (gap > cfg.hard_start_clear).all(-1)
+    ok = flat_ok & clear_ok
+    has = ok.any(1)
+    if not has.any():
+      return
+    first = torch.argmax(ok.int(), dim=1)
+    r = torch.arange(n, device=dev)
+    sel = has.nonzero().flatten()
+    ids = pick[sel]
+    p = cand[r, first][sel]
+    j = leg[r, first][sel]
+    ground = hs[r, first].max(-1).values[sel]
+    target = wps[sel, :][torch.arange(len(sel), device=dev), j]
+
+    self.idx[ids] = j
+    self.start_w[ids, :2] = p
+    self.start_w[ids, 2] = ground
+    length = torch.norm(target - p, dim=-1) + self.remaining[ids, j]
+    self.route_length[ids] = length
+    self.time_limit[ids] = length / cfg.min_avg_speed + cfg.time_margin_s
+    self.metrics["route_length"][ids] = length
+
+    head = torch.atan2(target[:, 1] - p[:, 1], target[:, 0] - p[:, 0])
+    yaw = head + torch.empty(len(ids), device=dev).uniform_(-math.pi / 2, math.pi / 2)
+    pose = torch.zeros(len(ids), 7, device=dev)
+    pose[:, :2] = p
+    pose[:, 2] = ground + self.robot.data.default_root_state[ids, 2] + 0.03
+    pose[:, 3] = torch.cos(yaw / 2)
+    pose[:, 6] = torch.sin(yaw / 2)
+    self.robot.write_root_link_pose_to_sim(pose, env_ids=ids)
+    self.hard_started[ids] = True
 
   def _update_command(self, env_ids: torch.Tensor | None) -> None:
     if env_ids is None:
@@ -168,6 +297,14 @@ class RouteCommand(CommandTerm):
   def _update_metrics(self) -> None:
     self.time_at_goal += self.finished.float() * self._env.step_dt
     self.finished |= self.at_final()
+    dist = self.distance_xy()
+    new_wp = self.idx != self._prev_idx
+    better = dist < self._ref_dist - PROGRESS_STEP
+    reset = new_wp | better | self.finished
+    self._ref_dist = torch.where(new_wp | better, dist, self._ref_dist)
+    self.no_progress_time = torch.where(reset, torch.zeros_like(self.no_progress_time),
+                                        self.no_progress_time + self._env.step_dt)
+    self._prev_idx = self.idx.clone()
     self.metrics["success"] = self.finished.float()
     passed = self.idx.float() + self.finished.float()
     self.metrics["waypoints_reached_frac"] = passed / self.num_waypoints.float()
@@ -204,6 +341,12 @@ class RouteCommandCfg(CommandTermCfg):
   min_avg_speed: float = 0.6
   """Per-route time limit = route length / this speed + time_margin_s."""
   time_margin_s: float = 8.0
+  hard_start_prob: float = 0.0
+  """Share of rounds that start somewhere along the route instead of at A."""
+  hard_start_flat: float = 0.06
+  """A hard-start spot's 0.4 x 0.4 m footprint varies by less than this (m)."""
+  hard_start_clear: float = 0.5
+  """...and is at least this far (m) from any 3D rubble piece."""
 
   def build(self, env: ManagerBasedRlEnv) -> RouteCommand:
     return RouteCommand(self, env)

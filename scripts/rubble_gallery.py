@@ -14,6 +14,10 @@ variants), puts one dog on every tile, and writes into --out-dir:
   walk_test.mp4   (only with --checkpoint) the given brain, e.g. the Stage 2a
                   dog, walking routes on levels 0-4 side by side for --seconds
 
+  --skills        Stage 2b v2: one column per skill tile type (rough, slopes,
+                  steps, objects, mixed) instead of random variants; stats per
+                  skill. Close-ups use the mixed column; no walk test.
+
 Usage:
   uv run python scripts/rubble_gallery.py --out-dir videos/rubble_check \\
       --checkpoint logs/rsl_rl/rescue_go1_route/<2a run>/model_549.pt
@@ -44,8 +48,12 @@ from mjlab.viewer import ViewerConfig
 sys.path.insert(0, str(Path(__file__).parent))
 from record_course import add_geom, label, load_font  # noqa: E402
 
-from rescue_dog.tasks.route.env_cfg import rubble_route_terrain_cfg  # noqa: E402
-from rescue_dog.terrains.rubble import STEP_CAP, build_rubble  # noqa: E402
+from rescue_dog.tasks.route.env_cfg import (  # noqa: E402
+  SKILL_TYPES,
+  rubble_route_terrain_cfg,
+  skill_route_terrain_cfg,
+)
+from rescue_dog.terrains.rubble import SKILLS, STEP_CAP, build_rubble  # noqa: E402
 
 TASK = "RescueDog-Route-Rubble-Go1"
 LEVELS = 5
@@ -63,6 +71,7 @@ def parse_args():
                  help="walk test: dogs per tile (the video shows 3 per level)")
   p.add_argument("--seconds", type=float, default=45.0)
   p.add_argument("--stats-tiles", type=int, default=20)
+  p.add_argument("--skills", action="store_true", help="one column per skill type (Stage 2b v2)")
   return p.parse_args()
 
 
@@ -86,15 +95,16 @@ def reachable_share(h: np.ndarray, max_step: float) -> float:
   return float(seen.mean())
 
 
-def terrain_stats(n_tiles: int, seed: int) -> str:
+def terrain_stats(n_tiles: int, seed: int, skill: str = "mixed") -> str:
   rng = np.random.default_rng(seed)
-  lines = ["level | pile height | step cap | biggest step (99.99% / max) | 3D pieces"
+  cap = SKILLS[skill].block_cap if skill == "steps" else STEP_CAP
+  lines = [f"[{skill}] level | pile height | step cap | biggest step (99.99% / max) | 3D pieces"
            " | patches: at level / one below / easier"
            " | reachable (steps<=0.30 m) | reachable (steps<=0.12 m) | tile-edge height (seam)"]
   for lv in range(LEVELS):
     mh, st, sx, npc, at, below, easier, r30, r12, seam = ([] for _ in range(10))
     for _ in range(n_tiles):
-      tile = build_rubble(lv, 16.0, rng)
+      tile = build_rubble(lv, 16.0, rng, skill=skill)
       h, pl = tile.heights, tile.patch_levels
       rim = np.concatenate([h[0], h[-1], h[:, 0], h[:, -1]])
       seam.append(np.abs(rim).max())  # neighbouring tiles all have their edge at 0
@@ -105,7 +115,7 @@ def terrain_stats(n_tiles: int, seed: int) -> str:
       easier.append(np.mean(pl < lv - 1) if lv > 1 else 0)
       hs = h[::2, ::2]  # 10 cm grid keeps the flood fill quick
       r30.append(reachable_share(hs, 0.30)); r12.append(reachable_share(hs, 0.12))
-    lines.append(f"  {lv}   | {np.mean(mh):.2f} m (max {np.max(mh):.2f}) | {STEP_CAP[lv]:.2f} m"
+    lines.append(f"  {lv}   | {np.mean(mh):.2f} m (max {np.max(mh):.2f}) | {cap[lv]:.2f} m"
                  f" | {np.mean(st):.2f} / {np.max(sx):.2f} m | {np.mean(npc):.0f}"
                  f" | {np.mean(at):.0%} / {np.mean(below):.0%} / {np.mean(easier):.0%}"
                  f" | {np.mean(r30):.0%} (min {np.min(r30):.0%}) | {np.mean(r12):.0%} (min {np.min(r12):.0%})"
@@ -160,14 +170,24 @@ def main():
   t0 = time.time()
 
   print("[rubble] terrain statistics ...", flush=True)
-  stats = terrain_stats(a.stats_tiles, a.seed)
+  if a.skills:
+    a.variants = len(SKILL_TYPES)
+    stats = "\n\n".join(terrain_stats(a.stats_tiles, a.seed, sk) for sk in SKILL_TYPES)
+  else:
+    stats = terrain_stats(a.stats_tiles, a.seed)
   (out / "terrain_stats.txt").write_text(stats + "\n")
   print(stats)
 
   W, H = 960, 540
+  if a.skills and a.checkpoint:
+    print("[rubble] --skills has no walk test; ignoring --checkpoint")
+    a.checkpoint = None
   per_tile = a.dogs_per_tile if a.checkpoint else 1
   cfg = load_env_cfg(TASK, play=True)
-  cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=a.variants, seed=a.seed)
+  if a.skills:
+    cfg.scene.terrain.terrain_generator = skill_route_terrain_cfg(columns=SKILL_TYPES, seed=a.seed)
+  else:
+    cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=a.variants, seed=a.seed)
   cfg.scene.terrain.terrain_generator.add_lights = False
   cfg.curriculum = {}  # dogs stay on their tile
   n_tiles = LEVELS * a.variants
@@ -202,7 +222,8 @@ def main():
     for v in range(a.variants):
       set_cam(renderer, origins[lv, v] + [1.5, 1.5, 0.0], 14.0, -30.0, 225.0)
       img = shot(renderer, sim_data, dogs_on(lv, v))
-      row.append(caption(img, f"Level {lv}  ·  variant {v + 1}", font))
+      name = SKILL_TYPES[v] if a.skills else f"variant {v + 1}"
+      row.append(caption(img, f"Level {lv}  ·  {name}", font))
     cells.append(row)
   sheet = Image.new("RGB", (W * a.variants, H * LEVELS))
   for lv, row in enumerate(cells):
@@ -215,8 +236,9 @@ def main():
   mujoco.mj_forward(renderer._model, mjd)
   tiles = hfield_tiles(renderer._model, mjd)
   ups = []
+  close_col = SKILL_TYPES.index("mixed") if a.skills else 0
   for lv in range(1, LEVELS):
-    centre = origins[lv, 0][:2]
+    centre = origins[lv, close_col][:2]
     xy, h, half = min(tiles, key=lambda t: np.linalg.norm(t[0] - centre))
     nr, nc = h.shape
     # biggest single step: height difference between neighbouring 5 cm cells

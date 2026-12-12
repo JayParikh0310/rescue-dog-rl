@@ -21,3 +21,12 @@ def rescue_go1_rubble_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg.algorithm.entropy_coef = 0.005
   cfg.max_iterations = 3000
   return cfg
+
+
+def rescue_go1_skill_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
+  """Stage 2b v2: fresh brain (512-256-128 actor and critic, as before), one
+  long run covering both curriculum phases."""
+  cfg = rescue_go1_rubble_route_ppo_cfg()
+  cfg.experiment_name = "rescue_go1_skill"
+  cfg.max_iterations = 9000
+  return cfg

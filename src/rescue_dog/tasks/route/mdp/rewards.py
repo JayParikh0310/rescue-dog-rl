@@ -106,3 +106,23 @@ def stall(env: ManagerBasedRlEnv, command_name: str = "route", min_speed: float 
   speed = torch.norm(asset.data.root_link_lin_vel_b[:, :2], dim=-1)
   turning = asset.data.root_link_ang_vel_b[:, 2].abs() > 0.5
   return ((speed < min_speed) & ~turning & ~t.finished & (env.episode_length_buf > 25)).float()
+
+
+def no_progress(env: ManagerBasedRlEnv, command_name: str = "route", grace_s: float = 2.0) -> torch.Tensor:
+  """1 while the dog has gone more than `grace_s` without getting 0.25 m
+  closer to its waypoint (use a negative weight). Replaces `stall` from round
+  3 of Stage 2b: the replay showed dogs freezing with stall active, and
+  "dancing" (body swinging left/right) that stall counted as turning."""
+  t = _term(env, command_name)
+  return ((t.no_progress_time > grace_s) & ~t.finished).float()
+
+
+def feet_stumble(env: ManagerBasedRlEnv, sensor_name: str = "feet_ground_contact",
+                 ratio: float = 2.0, min_force: float = 10.0) -> torch.Tensor:
+  """Number of feet hitting the *side* of something: horizontal contact force
+  much bigger than vertical (the usual legged-robot "stumble" term). Added
+  after the diagnostic video showed trips on columns and a leg hooked behind
+  a pillar."""
+  f = env.scene[sensor_name].data.force  # [B, feet, 3], world frame (netforce)
+  fxy = torch.norm(f[..., :2], dim=-1)
+  return ((fxy > min_force) & (fxy > ratio * f[..., 2].abs())).float().sum(dim=-1)
