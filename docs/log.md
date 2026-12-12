@@ -265,3 +265,115 @@ come back:
   up to 1.0 m/s. Arrival and waypoint bonuses plus discounting still reward
   arriving sooner. A cap alone doesn't slow the dog; it needs an explicit cost.
 - **Level 4 is still mostly falls** (~79%).
+
+## Run 6: skill curriculum, continuing the round-3 brain (2026-12-12, from 15:35 IST)
+
+- **Why:** round 3 plateaued at mean level ~3 with level 4 failing mostly by
+  falls. Instead of restarting, train the same brain on the new skill syllabus
+  (docs/design_skill_curriculum.md) to see if focused practice breaks the
+  plateau. Fresh brain with memory stays plan B.
+- **Task:** `RescueDog-Route-SkillCont-Go1`: 16 columns (rough ×3, slopes ×3,
+  steps ×3, objects ×3, mixed ×4) × levels 0–4; phase 1 = 20% of dogs per skill,
+  phase 2 (iteration 2500, or 1000 if single-skill dogs average level 3) =
+  55% mixed + 11% per single skill; dogs start on levels 0–2; 25% hard starts
+  (spawn mid-route on flat, piece-free ground); progress paid up to 0.6 m/s,
+  time penalty −0.1, route time limits for 0.4 m/s, pose weight 0.2, **new
+  `overspeed` cost −4 × (speed − 0.8)²**; entropy 0.01 for 1500 iterations,
+  then 0.005. Actor inputs unchanged (no memory).
+- **Checks before the run (GPU):**
+  - skill gallery `videos/skill_gallery/` (stats in `terrain_stats.txt`):
+    level-4 pile / biggest step: rough 0.51 m / 13 cm, slopes 1.39 m / 9 cm,
+    steps 0.56 m / 24 cm, objects 20 pieces, mixed 1.57 m / 26 cm;
+  - `scripts/check_skill_task.py` (512 dogs, round-3 brain, 40 iterations):
+    22% hard starts, 0 of 150 hard-started dogs fell in their first second
+    (normal starts 0 of 526); phase switch counted from the run start despite
+    the restored step counter (switched at 20 for 15 requested: no dog had
+    reset yet in the first few iterations), shares after switch close to
+    target (mixed 50%, others 10–15%);
+  - 10-iteration smoke test with the real command: checkpoint loads,
+    iterations continue at 12547, ~1.3 s/iteration.
+- **Fix found while testing:** resuming restores mjlab's step counter
+  (~12546 iterations), which would have triggered phase 2 at once; the phase
+  clock now ignores such jumps and logs `Curriculum/skill_phase/run_iteration`.
+- **Run:** `logs/rsl_rl/rescue_go1_rubble/<date>_skill_cont`, script
+  `logs/skill_cont.sh` (then evaluation into `docs/results/skill_eval.csv` and
+  `docs/results/stage2b_eval.csv`, log `logs/eval_skill_cont.log`).
+- **Run:** `logs/rsl_rl/rescue_go1_rubble/2026-12-12_10-05-33_skill_cont`,
+  iterations 12546 -> 17545 (5,000), 15:35–17:43 IST (2 h 8 min), 11 GB.
+  Phase 2 started at run iteration 2500 (single skills averaged ~2.8 < 3, so
+  no early switch).
+- **Training curves:** mean level flat at 2.8–2.9 the whole run (level 4 ~30%
+  of dogs); speed cost dropped from −0.30 to −0.03 within ~500 iterations (the
+  dog slowed down at once); after phase 2, `stuck` endings rose (0.05 -> 0.13
+  per log step) and arrivals fell (1.30 -> 1.13): mixed rubble is harder.
+  **Note:** the mean level cannot go much above ~3 even for a perfect dog,
+  because a dog that finishes level 4 is sent to a random level 0–3 (mjlab's
+  rule). The round-3 "plateau at 2.97" was partly this ceiling; the
+  evaluation, not the level curve, is the real measure.
+- **Evaluation, reached survivor (3 dogs per tile, 90 s, no noise):**
+
+  | Skill | Seen L2 / L3 / L4 | Unseen (2027) L2 / L3 / L4 | With noise (2027) L4 |
+  |---|---|---|---|
+  | rough | 100 / 100 / 95% | 100 / 98 / 97% | 92% |
+  | slopes | 91 / 75 / 26% | 79 / 72 / **40%** | 21% |
+  | steps | 97 / 95 / 81% | 100 / 86 / 83% | 73% |
+  | objects | 100 / 92 / 82% | 100 / 82 / 81% | 90% |
+  | mixed | 88 / 48 / 20% | 68 / 40 / **14%** | 10% |
+
+  Same exam as round 3 (`--task rubble`, 16 mixed variants, unseen):
+
+  | Level | Round 3 (2027 / 3141) | **Run 6 (2027 / 3141)** |
+  |---|---|---|
+  | 2 | 82 / 92% | 82 / 80% |
+  | 3 | 53 / 64% | 41 / 49% |
+  | 4 | 21 / 19% | **6 / 10%** |
+
+- **Verdict:** single skills are now strong (steps, objects and rough
+  80–97% at level 4), and the dog walks at ~1.0 m/s instead of 1.4–1.7.
+  But on mixed rubble, the exam that matters, it got **worse** (level 4
+  21% -> 6–10%, level 3 ~58% -> ~45%). Slopes (big 30°+ mounds) is the weak
+  skill (40%), and mixed level 4 is full of those mounds. Suspects: the
+  slow-walking settings (progress cap 0.6 m/s + speed cost) take away the
+  momentum used to climb steep mounds; less mixed practice in phase 1 (20%)
+  let mixed-specific skill fade. Not yet checked: *where* the falls happen
+  (uphill / downhill / on pieces). `model_12546` (round 3) stays the best
+  brain on mixed rubble.
+
+
+### Run 6 diagnosis (2026-12-12 evening)
+
+- **When did mixed rubble get worse?** Same exam (unseen mixed, seed 2027,
+  no noise), reached survivor at levels 2 / 3 / 4:
+
+  | Checkpoint | Phase | L2 | L3 | L4 |
+  |---|---|---|---|---|
+  | 12546 (round 3, start) | – | 82% | 53% | 21% |
+  | 13050 (+500 iterations) | 1 | 76% | 36% | 9% |
+  | 14050 | 1 | 65% | 27% | 6% |
+  | 15050 (end of phase 1) | 1 | 64% | 30% | 5% |
+  | 16050 | 2 | 75% | 34% | 6% |
+  | 17545 (final) | 2 | 82% | 41% | 6% |
+
+  Most of the drop came in the first 500 iterations, when the dog slowed
+  down (speed cost −0.30 -> −0.03), so the slow-walking reward changes are
+  the main cause. Phase 1's small mixed share made it slide further; phase 2
+  won back levels 2–3 but not level 4.
+- **Fall analysis** (`scripts/fall_analysis.py`, 64 dogs per level, 90 s,
+  log `logs/fall_analysis.log`):
+  - Failures don't come from speed: the speed 0.3 s before a failure was
+    *below* the normal walking speed (round 3: 0.69 vs 1.00 m/s median;
+    Run 6: 0.58 vs 0.64).
+  - Level 4 failure rates per minute spent in each situation, round 3:
+    flat/gentle 3.5, downhill >12° 6.4, uphill >12° 8.9, next to a piece
+    (<0.3 m) 7.7, uphill next to a piece 12.1. Run 6 is similar. Most
+    failures still happen on "flat" ground (39–44%), because that's where the
+    dogs spend most of their time. Small block edges don't show up in this
+    slope measure.
+  - Level 4 failure reasons, round 3 / Run 6: fell 225 / 224, body hit 130 /
+    66, stuck 113 / 107, left route 18 / 17. Stuck is ~25% of failures for
+    both.
+  - Success computed from these rounds: L3 55% -> 37%, L4 17% -> 10%.
+- **Diagnostic video** `videos/diagnostic/skill_cont_slopes4_mixed34.mp4`
+  (slopes L4, mixed L3, mixed L4; 3 dogs each; 75 s; 68 min render while
+  sharing the GPU). Tally: slopes L4 reached 3 / fell 6 / stuck 4; mixed L3
+  8 / stuck 3 / body 1 / left route 1; mixed L4 1 / fell 11 / stuck 1 / body 2.

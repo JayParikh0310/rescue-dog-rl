@@ -1,8 +1,20 @@
 # Design draft: skill curriculum restart (Stage 2b v2)
 
 Status: **approved by Jay 2026-12-12 (all 5 decisions in §11 OK); code
-written, not yet tested on the GPU.** Numbers marked *(tune)* get checked with
-a gallery image or a smoke test before the long run.
+written and checked on the GPU (gallery, hard starts, phase switch, smoke
+test).** First run: the *continue* variant (below), started 2026-12-12 15:35 IST.
+
+**Continue first, fresh-with-memory second (decided 2026-12-12).** Round 3
+was still improving and fails mostly by falling, not by looping, so memory is
+not the bottleneck. The first run therefore trains the round-3 brain
+(`model_12546`) on this syllabus: task `RescueDog-Route-SkillCont-Go1`, same
+terrain/phases/rewards/hard starts, but **no memory inputs** (so the brain
+fits as is), levels 0–2 at the start, phase 2 from iteration 2500 (or 1000),
+5000 iterations, entropy bonus 0.01 for the first 1500 iterations then 0.005
+(`runner.py: EntropyScheduleRunner`), logged under `rescue_go1_rubble`. If
+level 4 stays flat, the fresh brain with memory (`RescueDog-Route-Skill-Go1`)
+is plan B. Both variants also got an explicit **speed cost**: `overspeed`,
+−4 × (speed − 0.8 m/s)², because the progress cap alone did not slow the dog.
 
 Implementation: task `RescueDog-Route-Skill-Go1`
 (`src/rescue_dog/tasks/route/env_cfg.py`: `skill_route_terrain_cfg`,

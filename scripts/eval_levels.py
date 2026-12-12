@@ -13,6 +13,7 @@ failed (fell / trunk or leg contact / left the route) or ran out of time.
 
   --task skill      the Stage 2b v2 skill-curriculum task: results per skill
                     (rough / slopes / steps / objects / mixed) x level
+  --task skillcont  the same, for the brain continued from Stage 2b (no memory inputs)
 
 Usage:
   uv run python scripts/eval_levels.py --checkpoint <model.pt> --terrain unseen \\
@@ -44,7 +45,8 @@ from rescue_dog.tasks.route.env_cfg import (
   skill_route_terrain_cfg,
 )
 
-TASKS = {"rubble": "RescueDog-Route-Rubble-Go1", "skill": "RescueDog-Route-Skill-Go1"}
+TASKS = {"rubble": "RescueDog-Route-Rubble-Go1", "skill": "RescueDog-Route-Skill-Go1",
+         "skillcont": "RescueDog-Route-SkillCont-Go1"}
 LEVELS = 5
 TRAIN_ENV_SEED = 42
 UNSEEN_TERRAIN_SEED = 2027
@@ -80,7 +82,8 @@ def main():
     seed = a.terrain_seed if a.terrain_seed is not None else UNSEEN_TERRAIN_SEED
   TASK = TASKS[a.task]
   cfg = load_env_cfg(TASK, play=True)  # no pushes, no observation noise
-  if a.task == "skill":
+  skill = a.task in ("skill", "skillcont")
+  if skill:
     columns = SKILL_COLUMNS
     cfg.scene.terrain.terrain_generator = skill_route_terrain_cfg(seed=seed)
   else:
@@ -147,7 +150,7 @@ def main():
   mode = "with noise" if a.stochastic else "no noise"
   print(f"\n{a.label}  task={a.task}  terrain={a.terrain} (seed {seed})  {mode}  "
         f"{per_tile} dogs per tile, {a.seconds:.0f} s")
-  print(("skill   " if a.task == "skill" else "") +
+  print(("skill   " if skill else "") +
         "level | rounds | reached survivor | failed | out of time | median time | median speed")
   rows = []
   for gi in range(G):
@@ -160,10 +163,10 @@ def main():
              timeout=round(timed_out[gi] / max(ended, 1), 3),
              median_time_s=round(float(np.median(times[gi])), 2) if times[gi] else "",
              median_speed_mps=round(float(np.median(speeds[gi])), 2) if speeds[gi] else "")
-    if a.task == "rubble":
+    if not skill:
       r.pop("skill")
     rows.append(r)
-    prefix = f"{sk:8s} " if a.task == "skill" else "  "
+    prefix = f"{sk:8s} " if skill else "  "
     print(f"{prefix}{lv}   | {ended:6d} | {r['success']:16.0%} | {r['fail']:6.0%} | {r['timeout']:11.0%}"
           f" | {r['median_time_s']!s:>11} | {r['median_speed_mps']!s:>12}")
   if a.csv:

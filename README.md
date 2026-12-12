@@ -13,7 +13,7 @@ RL course project (Winter 2026–27), VIT Vellore.
 - [x] Project setup (uv project, mjlab task plugin)
 - [x] Stage 1: A→B goal reaching on easy terrain (`RescueDog-Goal-Easy-Go1`, test run: 91% reach B)
 - [x] Stage 2a: follow waypoint routes on easy terrain (`RescueDog-Route-Easy-Go1`, test run: 88% finish routes)
-- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum
+- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum (round 3: level 4 ~21% unseen; now training on the skill curriculum)
 - [ ] Stage 2c: levels 5–8 (gaps, ledges, overhangs, pits/drops)
 - [ ] Stage 3: realistic physics (friction, payload, pushes, loose rubble)
 - [ ] Stage 5: algorithm comparison (PPO vs off-policy) and ablations
@@ -61,6 +61,22 @@ uv run python scripts/record_course.py --run-dir logs/rsl_rl/rescue_go1_goal/<ru
 # Look at the rubble levels (gallery, close-ups, stats, optional walk test)
 uv run python scripts/rubble_gallery.py --out-dir videos/rubble_check --checkpoint <model.pt>
 
+# Skill gallery: one column per skill type (rough/slopes/steps/objects/mixed)
+uv run python scripts/rubble_gallery.py --skills --out-dir videos/skill_gallery
+
+# Success per level (and per skill) for one checkpoint, written to a CSV
+uv run python scripts/eval_levels.py --task rubble --checkpoint <model.pt> --terrain unseen --csv docs/results/stage2b_eval.csv
+uv run python scripts/eval_levels.py --task skillcont --checkpoint <model.pt> --terrain unseen --csv docs/results/skill_eval.csv
+
+# Diagnostic video: 3 dogs per level 2-4, wide + follow camera, failure labels
+uv run python scripts/record_diagnostic.py --checkpoint <model.pt>
+
+# Quick check of the skill task (hard starts, phase switch) before a long run
+uv run python scripts/check_skill_task.py --checkpoint <model.pt>
+
+# TensorBoard (the plain `uv run tensorboard` breaks on new setuptools)
+uvx --with "setuptools<81" tensorboard --logdir logs/rsl_rl
+
 # Top-down route video: coloured dogs, each with its own coloured route
 uv run python scripts/record_routes.py --run-dir logs/rsl_rl/rescue_go1_route/<run>
 
@@ -72,7 +88,9 @@ uv run python scripts/record_timelapse.py --run-dir <run-dir>
 |---|---|---|
 | `RescueDog-Goal-Easy-Go1` | 1 | Walk from A to B (5–8 m) on flat / gently bumpy ground and stay at B |
 | `RescueDog-Route-Easy-Go1` | 2a | Follow a route of 2–5 waypoints (6–30 m) and stay at the last one |
-| `RescueDog-Route-Rubble-Go1` | 2b | Same routes across rubble piles (levels 0–4, real 3D debris from level 2) with an automatic level curriculum (not trained yet) |
+| `RescueDog-Route-Rubble-Go1` | 2b | Same routes across rubble piles (levels 0–4, real 3D debris from level 2) with an automatic level curriculum |
+| `RescueDog-Route-Skill-Go1` | 2b v2 | Skill curriculum (rough / slopes / steps / objects / mixed columns, two phases, hard starts, slow walking), fresh brain with 6-step memory |
+| `RescueDog-Route-SkillCont-Go1` | 2b v2 | Same skill curriculum, continuing the Stage 2b brain (no memory inputs) |
 
 Example (Stage 1, ~12 min):
 

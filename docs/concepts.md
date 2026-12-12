@@ -91,3 +91,25 @@ Randomise physics (friction, mass, motor strength) so the policy works across
 all of them, and widen the ranges only once it copes with the current ones.
 Used by OpenAI to solve a Rubik's cube with a robot hand (2019). Video:
 "Solving Rubik's Cube with a Robot Hand" (OpenAI, YouTube).
+
+## Warm start (fine-tuning) vs. training from scratch
+
+A trained policy can keep training on a new task or curriculum (warm start)
+instead of starting from random weights. It keeps what it knows (here: walking
+and levels 0–2) and is much cheaper, but it also keeps its habits (a fast
+gait) and explores less, because its action noise has already shrunk. Two
+remedies used here: raise the entropy bonus for a while (an **entropy
+schedule**: 0.01 for the first 1500 iterations, then 0.005) so it tries new
+movements again, and add an explicit cost for the old habit (`overspeed`).
+The network's inputs must stay the same, which is why the warm-started run has
+no memory inputs. Comparing "warm start vs. fresh" is a classic ablation.
+Video: "Transfer Learning" (DeepLizard, YouTube) for the general idea.
+
+## Reward caps vs. explicit costs
+
+Capping a reward (progress paid only up to 1.0 m/s) does not make an agent
+slow down: if arriving earlier still pays (arrival bonuses, discounting),
+speed stays attractive. To change a behaviour, give it a direct cost. Here
+that's `overspeed`: −4 × (speed − 0.8 m/s)², zero below 0.8 m/s and growing
+quickly above it. The squared shape is gentle near the limit and harsh far
+above it.

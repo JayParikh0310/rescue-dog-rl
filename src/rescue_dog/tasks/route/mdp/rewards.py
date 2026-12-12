@@ -126,3 +126,14 @@ def feet_stumble(env: ManagerBasedRlEnv, sensor_name: str = "feet_ground_contact
   f = env.scene[sensor_name].data.force  # [B, feet, 3], world frame (netforce)
   fxy = torch.norm(f[..., :2], dim=-1)
   return ((fxy > min_force) & (fxy > ratio * f[..., 2].abs())).float().sum(dim=-1)
+
+
+def overspeed(env: ManagerBasedRlEnv, limit: float = 0.8,
+              asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """(speed above `limit`)^2, in (m/s)^2 (use a negative weight). Added for the
+  skill-curriculum continue run: capping the progress reward alone did not slow
+  the round-3 brain (median route speed stayed 1.4-1.7 m/s with a 1.0 cap),
+  because arrival bonuses plus discounting still pay for arriving sooner."""
+  asset: Entity = env.scene[asset_cfg.name]
+  speed = torch.norm(asset.data.root_link_lin_vel_b[:, :2], dim=-1)
+  return (speed - limit).clamp(min=0.0) ** 2

@@ -8,6 +8,10 @@ time) for 2 s, and a per-level tally is kept. Terrain: unseen tiles by default.
 
 Not a showcase video (no CCTV styling); it's for judging failure modes.
 
+Skill tiles (Stage 2b v2 brains), e.g. slopes level 4 next to mixed 3 and 4:
+  uv run python scripts/record_diagnostic.py --task skillcont --tiles slopes:4,mixed:3,mixed:4 \\
+      --checkpoint <model.pt> --out videos/diagnostic/skill_cont.mp4
+
 Usage:
   nice -n 19 uv run python scripts/record_diagnostic.py --checkpoint <model.pt> \\
       --out videos/diagnostic/stage2b_cont_levels234.mp4 --seconds 60
@@ -37,14 +41,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 from record_course import add_geom, label, load_font  # noqa: E402
 from rubble_gallery import DOG_COLORS, set_cam, shot  # noqa: E402
 
-from rescue_dog.tasks.route.env_cfg import rubble_route_terrain_cfg  # noqa: E402
+from rescue_dog.tasks.route.env_cfg import rubble_route_terrain_cfg, skill_route_terrain_cfg  # noqa: E402
 
-TASK = "RescueDog-Route-Rubble-Go1"
+TASKS = {"rubble": "RescueDog-Route-Rubble-Go1", "skillcont": "RescueDog-Route-SkillCont-Go1",
+         "skill": "RescueDog-Route-Skill-Go1"}
 LEVELS = 5
 SHOW = (2, 3, 4)
 REASON = {"fell_over": "FELL OVER", "trunk_contact": "BODY HIT RUBBLE", "off_route": "LEFT ROUTE",
           "out_of_terrain_bounds": "LEFT TILE", "route_time_out": "OUT OF TIME", "time_out": "OUT OF TIME",
-          "illegal_contact": "THIGH CONTACT"}
+          "illegal_contact": "THIGH CONTACT", "stuck": "STUCK (no progress 8 s)"}
 
 
 def parse_args():
@@ -55,6 +60,10 @@ def parse_args():
   p.add_argument("--terrain-seed", type=int, default=2027)
   p.add_argument("--variants", type=int, default=1, help="1 = only the filmed tiles exist (faster render)")
   p.add_argument("--dogs-per-tile", type=int, default=3)
+  p.add_argument("--task", choices=list(TASKS), default="rubble")
+  p.add_argument("--tiles", default=None,
+                 help="skill tasks: three skill:level tiles, e.g. slopes:4,mixed:3,mixed:4")
+  p.add_argument("--caption", default="Final Stage 2b brain on unseen rubble")
   p.add_argument("--max-frames", type=int, default=0, help="stop early (timing test)")
   return p.parse_args()
 
@@ -66,11 +75,19 @@ def main():
   out.parent.mkdir(parents=True, exist_ok=True)
   pw, ph = 640, 360
   per = a.dogs_per_tile
+  TASK = TASKS[a.task]
   cfg = load_env_cfg(TASK, play=True)
-  cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=a.variants, seed=a.terrain_seed)
+  if a.tiles:  # (name, level, column) per shown tile
+    pairs = [(t.split(":")[0], int(t.split(":")[1])) for t in a.tiles.split(",")]
+    skills = tuple(dict.fromkeys(sk for sk, _ in pairs))
+    tiles = [(f"{sk} level {lv}", lv, skills.index(sk)) for sk, lv in pairs]
+    cfg.scene.terrain.terrain_generator = skill_route_terrain_cfg(columns=skills, seed=a.terrain_seed)
+  else:
+    tiles = [(f"Level {lv}", lv, 0) for lv in SHOW]
+    cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=a.variants, seed=a.terrain_seed)
   cfg.curriculum = {}
-  # only the shown tiles get dogs: variant 0 of each shown level
-  n = len(SHOW) * per
+  # only the shown tiles get dogs
+  n = len(tiles) * per
   cfg.scene.num_envs = n
   cfg.commands["route"].debug_vis = False
   cfg.viewer = ViewerConfig(origin_type=ViewerConfig.OriginType.WORLD, width=pw, height=ph,
@@ -79,12 +96,11 @@ def main():
   base = ManagerBasedRlEnv(cfg=cfg, device=dev, render_mode="rgb_array")
   env = RslRlVecEnvWrapper(base)
   ter = base.scene.terrain
-  lv_of_t = torch.tensor([SHOW[i // per] for i in range(n)], device=dev)
-  ter.terrain_levels[:] = lv_of_t
-  ter.terrain_types[:] = 0
+  ter.terrain_levels[:] = torch.tensor([tiles[i // per][1] for i in range(n)], device=dev)
+  ter.terrain_types[:] = torch.tensor([tiles[i // per][2] for i in range(n)], device=dev)
   base.scene.env_origins[:] = ter.terrain_origins[ter.terrain_levels, ter.terrain_types]
   env.reset()
-  lv_of = lv_of_t.cpu().numpy()
+  lv_of = np.array([i // per for i in range(n)])  # tile index of each dog
 
   agent = load_rl_cfg(TASK)
   runner = MjlabOnPolicyRunner(env, asdict(agent), device=dev)
@@ -102,7 +118,7 @@ def main():
   fps, every = 12.5, 4
   steps = int(a.seconds / base.step_dt)
   total_frames = steps // every
-  tally = {lv: {} for lv in SHOW}
+  tally = {c: {} for c in range(len(tiles))}
   flash: dict[int, tuple[str, int]] = {}  # env -> (text, frames left)
   arrived = torch.zeros(n, dtype=torch.bool, device=dev)
   writer = imageio.get_writer(out, fps=fps, codec="libx264", quality=7, macro_block_size=8,
@@ -132,12 +148,12 @@ def main():
       if k % every:
         continue
 
-      frame = Image.new("RGB", (pw * 3, ph * 2 + 40), (25, 25, 25))
+      frame = Image.new("RGB", (pw * len(tiles), ph * 2 + 40), (25, 25, 25))
       wps = route.waypoints_w.cpu().numpy()
       nwp = route.num_waypoints.cpu().numpy()
       cur = route.idx.cpu().numpy()
       pos = robot.data.root_link_pos_w.cpu().numpy()
-      for c, lv in enumerate(SHOW):
+      for c, (name, lv, col) in enumerate(tiles):
         ids = [c * per + j for j in range(per)]
 
         def deco(scene, ids=ids):
@@ -151,11 +167,11 @@ def main():
             add_geom(scene, mujoco.mjtGeom.mjGEOM_SPHERE, pos[i] + [0, 0, 0.35], [0.06, 0, 0], col)
 
         centre = pos[ids].mean(0)
-        set_cam(renderer, [centre[0], centre[1], origins[lv, 0, 2] - 0.3], 9.0, -38.0, 225.0)
+        set_cam(renderer, [centre[0], centre[1], origins[lv, col, 2] - 0.3], 9.0, -38.0, 225.0)
         wide = shot(renderer, base.sim.data, ids, deco).convert("RGB")
         dw = ImageDraw.Draw(wide)
-        label(dw, (12, 10), f"Level {lv}", font, "lt")
-        t = tally[lv]
+        label(dw, (12, 10), name, font, "lt")
+        t = tally[c]
         fails = sum(v for kk, v in t.items() if kk != "reached")
         label(dw, (pw - 12, 10), f"reached {t.get('reached', 0)}  failed {fails}", small, "rt")
         # close camera on the first dog of this level
@@ -163,7 +179,7 @@ def main():
         set_cam(renderer, pos[f0] + [0, 0, -0.05], 3.2, -22.0, 200.0)
         close = shot(renderer, base.sim.data, [f0], deco).convert("RGB")
         dc = ImageDraw.Draw(close)
-        label(dc, (12, 10), f"Level {lv}: following the red dog", small, "lt")
+        label(dc, (12, 10), f"{name}: following the red dog", small, "lt")
         y = 46
         for i in ids:
           if i in flash:
@@ -181,7 +197,7 @@ def main():
         if left <= 1:
           del flash[i]
       foot = ImageDraw.Draw(frame)
-      foot.text((14, ph * 2 + 9), f"Final Stage 2b brain on unseen rubble   time {k * base.step_dt:5.1f} s   "
+      foot.text((14, ph * 2 + 9), f"{a.caption}   time {k * base.step_dt:5.1f} s   "
                 "poles = remaining waypoints, tall pole = survivor   (each dog is its own world: no dog-dog collisions)",
                 font=small, fill=(220, 220, 220))
       writer.append_data(np.asarray(frame))
@@ -197,8 +213,8 @@ def main():
         break
   writer.close()
   print("tally per level (rounds ended):")
-  for lv in SHOW:
-    print(f"  level {lv}: {tally[lv]}")
+  for c, (name, _, _) in enumerate(tiles):
+    print(f"  {name}: {tally[c]}")
   print(f"[diag] done in {time.time() - t0:.0f} s -> {out}")
   env.close()
 

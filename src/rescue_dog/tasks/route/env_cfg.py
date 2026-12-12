@@ -268,33 +268,46 @@ def skill_route_terrain_cfg(num_rows: int = 5, columns: tuple[str, ...] = SKILL_
   )
 
 
-def rescue_go1_skill_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+def rescue_go1_skill_route_env_cfg(play: bool = False, memory: bool = True,
+                                   switch_iteration: int = 4000,
+                                   early_iteration: int = 1500) -> ManagerBasedRlEnvCfg:
   """Stage 2b v2. Starts from the Stage 2b round-3 setup (rewards, terminations,
   sensors), then: skill columns, two-phase curriculum, short memory, slow and
-  careful walking, hard starts."""
+  careful walking, hard starts.
+
+  memory=False is the "continue" variant: same syllabus, but the actor inputs
+  stay exactly as in Stage 2b, so the round-3 brain (model_12546) fits as is."""
   cfg = rescue_go1_rubble_route_env_cfg(play=False)
   assert cfg.scene.terrain is not None
   cfg.scene.terrain.terrain_generator = skill_route_terrain_cfg()
-  cfg.scene.terrain.max_init_terrain_level = 0  # fresh brain: everyone starts at level 0
+  # Fresh brain: everyone starts at level 0. Continued brain: levels 0-2
+  # (it already handles those at ~90-100%).
+  cfg.scene.terrain.max_init_terrain_level = 0 if memory else 2
 
   cfg.curriculum = {
     "terrain_levels": CurriculumTermCfg(func=mdp.route_terrain_levels,
                                         params={"command_name": "route"}),
     "skill_phase": CurriculumTermCfg(func=mdp.skill_phase, params={
       "columns": SKILL_COLUMNS, "phase2_share": PHASE2_SHARE,
-      "switch_iteration": 4000, "early_iteration": 1500, "early_level": 3.0,
+      "switch_iteration": switch_iteration, "early_iteration": early_iteration,
+      "early_level": 3.0,
       "steps_per_iteration": 24}),
   }
 
   # Memory: the actor sees its last HISTORY_STEPS body readings (fresh brain, so
   # the input layout may change here). The critic keeps the current readings.
-  actor = cfg.observations["actor"].terms
-  for name in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions"):
-    actor[name] = replace(actor[name], history_length=HISTORY_STEPS, flatten_history_dim=True)
+  if memory:
+    actor = cfg.observations["actor"].terms
+    for name in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions"):
+      actor[name] = replace(actor[name], history_length=HISTORY_STEPS, flatten_history_dim=True)
 
   # Slow and careful by design.
   cfg.rewards["progress"].params["max_speed"] = 0.6
   cfg.rewards["time_penalty"].weight = -0.1
+  # Explicit speed cost above 0.8 m/s (the progress cap alone did not slow
+  # the round-3 brain). -4 * (excess)^2: 1.0 m/s costs 0.16/s, 1.5 m/s ~2/s.
+  cfg.rewards["overspeed"] = RewardTermCfg(func=mdp.overspeed, weight=-4.0,
+                                           params={"limit": 0.8})
   route = cfg.commands["route"]
   assert isinstance(route, mdp.RouteCommandCfg)
   route.min_avg_speed = 0.4  # route time limits sized for slow walking
@@ -312,3 +325,11 @@ def rescue_go1_skill_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.curriculum = {}
     route.hard_start_prob = 0.0
   return cfg
+
+
+def rescue_go1_skill_cont_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Skill curriculum, continuing the Stage 2b round-3 brain (no memory
+  inputs). Shorter run, so phase 2 starts at iteration 2500 (or from 1000 if
+  the single-skill dogs already average level 3)."""
+  return rescue_go1_skill_route_env_cfg(play=play, memory=False,
+                                        switch_iteration=2500, early_iteration=1000)

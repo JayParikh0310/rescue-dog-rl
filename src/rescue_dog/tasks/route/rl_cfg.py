@@ -30,3 +30,13 @@ def rescue_go1_skill_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg.experiment_name = "rescue_go1_skill"
   cfg.max_iterations = 9000
   return cfg
+
+
+def rescue_go1_skill_cont_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
+  """Skill curriculum, continuing the Stage 2b round-3 brain. Logged under
+  the rubble experiment (same brain lineage), so `--agent.load-run` finds the
+  round-3 run. Entropy bonus 0.01 for the first 1500 iterations, then 0.005
+  (see runner.EntropyScheduleRunner)."""
+  cfg = rescue_go1_rubble_route_ppo_cfg()
+  cfg.max_iterations = 5000
+  return cfg

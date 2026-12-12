@@ -62,14 +62,22 @@ def skill_phase(env: ManagerBasedRlEnv, env_ids: torch.Tensor, columns: tuple[st
     types = sorted(set(columns), key=columns.index)
     col_type = torch.tensor([types.index(c) for c in columns], device=dev)
     st = {"types": types, "col_type": col_type, "phase": 1,
-          "moved": torch.zeros(env.num_envs, dtype=torch.bool, device=dev), "target": None}
+          "moved": torch.zeros(env.num_envs, dtype=torch.bool, device=dev), "target": None,
+          "start": env.common_step_counter, "last": env.common_step_counter}
     env._rd_skill_phase = st  # type: ignore[attr-defined]
   types, col_type = st["types"], st["col_type"]
+  # Iterations count from the start of *this* run. Resuming a checkpoint makes
+  # mjlab restore its step counter (a jump of thousands of iterations); such a
+  # jump is not training time, so shift the start by it.
+  now = env.common_step_counter
+  if now < st["last"] or now - st["last"] > 100 * steps_per_iteration:
+    st["start"] += now - st["last"]
+  st["last"] = now
   levels = terrain.terrain_levels
   dog_type = col_type[terrain.terrain_types]
 
   if st["phase"] == 1:
-    it = env.common_step_counter // steps_per_iteration
+    it = (now - st["start"]) // steps_per_iteration
     single = dog_type != types.index("mixed")
     skill_level = levels[single].float().mean() if single.any() else levels.float().mean()
     if it >= switch_iteration or (it >= early_iteration and float(skill_level) >= early_level):
@@ -91,7 +99,9 @@ def skill_phase(env: ManagerBasedRlEnv, env_ids: torch.Tensor, columns: tuple[st
       st["moved"][ids] = True
       dog_type = col_type[terrain.terrain_types]
 
-  out: dict[str, torch.Tensor] = {"phase": torch.tensor(float(st["phase"]), device=dev)}
+  out: dict[str, torch.Tensor] = {"phase": torch.tensor(float(st["phase"]), device=dev),
+                                  "run_iteration": torch.tensor(
+                                    float((now - st["start"]) // steps_per_iteration), device=dev)}
   for k, t in enumerate(types):
     m = dog_type == k
     out[f"share_{t}"] = m.float().mean()
