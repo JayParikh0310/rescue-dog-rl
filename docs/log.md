@@ -377,3 +377,79 @@ come back:
   (slopes L4, mixed L3, mixed L4; 3 dogs each; 75 s; 68 min render while
   sharing the GPU). Tally: slopes L4 reached 3 / fell 6 / stuck 4; mixed L3
   8 / stuck 3 / body 1 / left route 1; mixed L4 1 / fell 11 / stuck 1 / body 2.
+
+### Downhill check (2026-12-12, Jay's video reading vs data)
+
+`scripts/fall_analysis.py` extended (speed and failures by slope, crests,
+route covered; `logs/fall_analysis_downhill.log`). Level 4:
+- Run 6 really is slower downhill (>20°: 0.63 vs 1.23 m/s) and climbs much
+  better (12–20° up: 0.58 m/s and 7.7 failures/min vs 0.21 m/s and 10.3).
+- But on steep descents it fails just as often per minute (9.7 vs 9.0), so
+  **per metre twice as often** (0.26 vs 0.12): slowing down doesn't make
+  descents safer; handling them does.
+- Per metre, Run 6 is worse on flat ground (0.11 vs 0.07) and downhill,
+  much better uphill (0.22 vs 0.82). Slower = more minutes per route = more
+  chances to fail, which is why it scores lower overall.
+- Run 6 fails *earlier* on the route at level 4 (median 25% covered vs 30%).
+- Failures at crests: 8–13%, not much riskier than flat ground.
+
+## Run 7: finer ladder + descent practice, continuing round 3 (2026-12-12, from 23:35 IST)
+
+- **Why:** Run 6 diagnosis + Jay's video reading: descents and block edges
+  are where the dog fails; the global 0.8 m/s limit hurt; the uphill gain
+  came with slope practice (keep it).
+- **Task:** `RescueDog-Route-Ladder-Go1`, from `model_12546`, 8000 iterations,
+  save every 10, entropy 0.005 (no schedule).
+  - Terrain: 7 rows = levels 0, 1, 2, 2.5, 3, 3.5, 4 (in-between levels =
+    the higher level's tile with fewer of its hardest patches:
+    2.5 = level-3 tile with 15% level-3 patches, 3.5 = level-4 tile with
+    25%; `RubbleTerrainCfg.row_plan`). CPU stats, mixed, share of ground
+    steeper than 20°: L2 18%, L2.5 23%, L3 27%, L3.5 33%, L4 42%.
+  - Columns: mixed ×10 (65% of dogs), slopes ×4 (25%), steps, objects (5%
+    each). Dogs start on rows 0–4.
+  - Rewards: round-3 speed settings (progress to 1.0 m/s, time −0.25) plus
+    `overspeed` −4×(speed−1.2)²; pose 0.2 and route time for 0.4 m/s (from
+    Run 6); new `crash` −10 on falls/body hits (fall = 20 in total);
+    no-progress −1.5/s after 3 s (stuck after 8 s = 17.5), so pausing to find
+    footing is cheaper than falling.
+  - Hard starts: 30% of rounds; 40% of those on a mound top facing down,
+    20% at a mound foot facing up, 40% anywhere (now allowed 0.25 m from
+    pieces).
+- **Checks:** in-between level stats (above); hard-start check with the
+  round-3 brain: 28% hard starts, 0 of 196 fell in the first second
+  (16 descent, 15 climb starts while dogs were on low rows; the first
+  version found no descent spots because it wanted a flat footprint *and*
+  a 20 cm drop within 1 m, fixed by looking 1.2 m ahead, a 15 cm drop and
+  a 12 cm footprint range for slope starts); 10-iteration smoke test,
+  1.43 s/iteration.
+- **Training:** 23:35 → 03:14 IST (3 h 39 min, ~1.6 s/iteration). Row mean
+  rose to 4.3 (of 6) by iteration 15000 and then held (4.34 at the end;
+  27% on L3, 30% on L3.5, 20% on L4). Overspeed −0.02 and crash −0.05 per
+  episode: small, so they shape behaviour rather than dominate.
+- **Results (best brain so far):** `run7_ladder/model_20545.pt`.
+  Exam on the round-3 tiles (3 dogs per tile, 90 s), reached survivor:
+
+  | terrain | L2 | L3 | L4 | round 3 L2 / L3 / L4 |
+  |---|---|---|---|---|
+  | unseen 2027 | 92% | 64% | 28% | 82 / 53 / 21% |
+  | unseen 3141 | 94% | 77% | 31% | 92 / 64 / 19% |
+  | unseen 5555 | 97% | 75% | 37% | 93 / 64 / 23% |
+  | seen 7270 | 95% | 68% | 40% | n/a |
+  | 2027 + sensor noise | 88% | 57% | 29% | L4 14% |
+
+  Per skill at L4 (unseen 2027): rough 100%, steps 90%, objects 95%,
+  slopes 51% (Run 6: 40%, so the uphill skill was kept and improved),
+  mixed 35%.
+  Mid-run exam (2027) L2/L3/L4: 13550 85/58/15, 14550 84/53/18,
+  16550 89/66/32, 18550 90/65/27, 20545 92/64/28: a dip in the first
+  ~2000 iterations, then a rise, flat after ~16500.
+- **Fall analysis (L4, unseen 2027, 4 dogs × 16 tiles):** reached 29%
+  (round 3 17%, Run 6 10% on the same tiles). Walking speed median 0.98,
+  90th pct 1.40 m/s (round 3: 1.68). Failures per 100 m: downhill >20°
+  10.6 (round 3 ~12, Run 6 ~26), uphill 12–20° 28 (round 3 ~82, Run 6
+  ~22), flat 4.0 (round 3 ~7, Run 6 ~11). Uphill failures happen at
+  ~0.05 m/s: the dog stalls and gets stuck rather than falling. Stuck
+  endings: 104 of 339 failures (31%); what was ahead: piece 43, step/wall
+  44, open ground 15. So "random pauses" are mostly real blocks, not
+  freezing in the open. Median route covered before failing: 35%.
+

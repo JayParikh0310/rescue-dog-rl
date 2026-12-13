@@ -149,3 +149,20 @@ Expectation (rough): L3 ~70–80%, L4 ~35–50% with terrain-aware routes;
   time to survivor, number of help calls.
 - **Video:** dog stops at a ledge, drone marker flies over, new path line
   appears, dog goes around.
+
+## Final stage addition: get back up after a fall (Jay's idea, 2026-12-12)
+
+Give the dog 2–3 chances per route: when it falls, a separate **get-up
+brain** (trained on its own: start lying in random poses, rewarded for
+standing up; cf. Lee et al. 2019, "Robust Recovery Controller for a
+Quadrupedal Robot using Deep RL") takes over, then hands back to the walking
+brain. Report both "success without a fall" and "success with up to 3
+recoveries". Only real falls are helped (not body-hit or stuck endings).
+Estimate: ~1–2 h training plus setup. Planned for the end, after Stage 2b.
+
+## Stage 2b Run 7 (agreed 2026-12-12 night)
+
+Continue round 3 (`model_12546`) on a finer ladder (levels 0, 1, 2, 2.5, 3,
+3.5, 4), 65% mixed / 25% slopes / 10% steps+objects, hard starts on mound
+tops facing down and mound feet facing up, speed cost only above 1.2 m/s,
+falls costing more than pauses. Task `RescueDog-Route-Ladder-Go1`.

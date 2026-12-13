@@ -359,13 +359,21 @@ class RubbleTerrainCfg(SubTerrainCfg):
   """Add the real 3D pieces (pipes, slabs, beams, chunks)."""
   skill: str = "mixed"
   """Which skill this tile trains (SKILLS); "mixed" = the original generator."""
+  row_plan: tuple[tuple[int, float, float], ...] | None = None
+  """Optional (level, p_level, p_below) per terrain row, for in-between levels.
+  "Level 3.5" = a level-4 tile with only 25% level-4 patches (45% level 3,
+  rest easier): same pieces and look, but fewer of the hardest spots. None =
+  rows map evenly onto levels 0..max_level with this cfg's p_level/p_below."""
 
   def function(self, difficulty: float, spec: mujoco.MjSpec,
                rng: np.random.Generator) -> TerrainOutput:
-    level = int(round(difficulty * self.max_level))
+    if self.row_plan is not None:
+      level, p_level, p_below = self.row_plan[int(round(difficulty * (len(self.row_plan) - 1)))]
+    else:
+      level, p_level, p_below = int(round(difficulty * self.max_level)), self.p_level, self.p_below
     assert abs(self.size[0] - self.size[1]) < 1e-6, "rubble tiles must be square"
     tile = build_rubble(level, self.size[0], rng, self.horizontal_scale, self.patch_size,
-                        self.p_level, self.p_below, self.objects, skill=self.skill)
+                        p_level, p_below, self.objects, skill=self.skill)
     h = tile.heights
     low = float(h.min())
     units = np.rint((h - low) / self.vertical_scale).astype(np.int32)

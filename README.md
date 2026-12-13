@@ -13,7 +13,7 @@ RL course project (Winter 2026–27), VIT Vellore.
 - [x] Project setup (uv project, mjlab task plugin)
 - [x] Stage 1: A→B goal reaching on easy terrain (`RescueDog-Goal-Easy-Go1`, test run: 91% reach B)
 - [x] Stage 2a: follow waypoint routes on easy terrain (`RescueDog-Route-Easy-Go1`, test run: 88% finish routes)
-- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum (round 3: level 4 ~21% unseen; now training on the skill curriculum)
+- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum (Run 7 ladder brain: level 3 64–77%, level 4 28–37% on unseen rubble)
 - [ ] Stage 2c: levels 5–8 (gaps, ledges, overhangs, pits/drops)
 - [ ] Stage 3: realistic physics (friction, payload, pushes, loose rubble)
 - [ ] Stage 5: algorithm comparison (PPO vs off-policy) and ablations

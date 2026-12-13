@@ -40,3 +40,12 @@ def rescue_go1_skill_cont_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg = rescue_go1_rubble_route_ppo_cfg()
   cfg.max_iterations = 5000
   return cfg
+
+
+def rescue_go1_ladder_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
+  """Run 7: continues round 3 (`rescue_go1_rubble` experiment, entropy 0.005,
+  no entropy schedule)."""
+  cfg = rescue_go1_rubble_route_ppo_cfg()
+  cfg.max_iterations = 8000
+  cfg.save_interval = 10
+  return cfg

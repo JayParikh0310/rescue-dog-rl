@@ -137,3 +137,18 @@ def overspeed(env: ManagerBasedRlEnv, limit: float = 0.8,
   asset: Entity = env.scene[asset_cfg.name]
   speed = torch.norm(asset.data.root_link_lin_vel_b[:, :2], dim=-1)
   return (speed - limit).clamp(min=0.0) ** 2
+
+
+def crash_penalty(env: ManagerBasedRlEnv,
+                  term_names: tuple[str, ...] = ("fell_over", "trunk_contact")) -> torch.Tensor:
+  """1/dt on the step a round ends by falling over or the body hitting rubble
+  (use a negative weight; it adds to the general termination penalty). Added
+  for Run 7: before, being stuck (8 s of no-progress penalty + termination)
+  cost about twice as much as a fall, which pushes the dog to risk a fall
+  instead of pausing to find its footing on a descent."""
+  tm = env.termination_manager
+  out = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+  for name in term_names:
+    if name in tm.active_terms:
+      out |= tm.get_term(name)
+  return out.float() / env.step_dt

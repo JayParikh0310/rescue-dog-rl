@@ -101,6 +101,9 @@ def main():
   crest_time = {lv: 0.0 for lv in levels}
   crest_fail = {lv: 0 for lv in levels}
   frac_fail = {lv: [] for lv in levels}
+  bin_dist = {lv: np.zeros(nb) for lv in levels}
+  stuck_ctx = {lv: {"blocked by piece": 0, "step/wall ahead": 0, "steep climb ahead": 0,
+                    "open ground": 0} for lv in levels}
   time_in = {lv: np.zeros(6) for lv in levels}
   fails = {lv: {} for lv in levels}  # reason -> counts per situation
   speeds_fail, speeds_all = [], []
@@ -123,8 +126,13 @@ def main():
       dh2 = ground(pos[:, :2] + 1.0 * fwd) - ground(pos[:, :2] + 0.3 * fwd)
       slope_ahead = torch.rad2deg(torch.atan2(dh2, torch.full_like(dh2, 0.7)))
       done_frac = 1.0 - route.route_left() / route.route_length.clamp(min=1e-6)
+      # biggest rise in the next 0.6 m towards the current waypoint (steps, walls)
+      to_wp = route.current_w()[:, :2] - pos[:, :2]
+      to_wp = to_wp / torch.norm(to_wp, dim=-1, keepdim=True).clamp(min=1e-6)
+      here = ground(pos[:, :2])
+      rise = torch.stack([ground(pos[:, :2] + r * to_wp) for r in (0.2, 0.35, 0.5, 0.65)], -1).max(-1).values - here
       rec = (slope.cpu().numpy(), speed.cpu().numpy(), gap.cpu().numpy(),
-             slope_ahead.cpu().numpy(), done_frac.cpu().numpy())
+             slope_ahead.cpu().numpy(), done_frac.cpu().numpy(), rise.cpu().numpy())
       hist.append(rec)
       if len(hist) > LAG + 1:
         hist.pop(0)
@@ -135,6 +143,7 @@ def main():
         time_in[lv] += np.bincount(sit[m], minlength=6) * base.step_dt
         b = np.digitize(rec[0][m], BINS[1:-1])
         bin_time[lv] += np.bincount(b, minlength=nb) * base.step_dt
+        bin_dist[lv] += np.bincount(b, weights=rec[1][m], minlength=nb) * base.step_dt
         if k % 10 == 0:
           for j in range(nb):
             spd_samples[lv][j].extend(rec[1][m][b == j].tolist())
@@ -167,6 +176,10 @@ def main():
           bin_fail_speed[lv_i][j].append(float(old[1][i]))
           crest_fail[lv_i] += int((old[3][i] - old[0][i]) < -12)
           frac_fail[lv_i].append(float(old[4][i]))
+          if key == "stuck":
+            ctx = ("blocked by piece" if old[2][i] < 0.4 else "step/wall ahead" if old[5][i] > 0.15
+                   else "steep climb ahead" if old[3][i] > 20 else "open ground")
+            stuck_ctx[lv_i][ctx] += 1
         arrived[d] = False
 
   print(f"\n=== {a.label}  {a.checkpoint}")
@@ -185,13 +198,19 @@ def main():
       rate = allf[s] / max(time_in[lv][s] / 60, 1e-9)
       print(f"  {NAMES[s]:24s} | {time_in[lv][s] / tt:20.0%} | {allf[s] / max(tot_f, 1):17.0%} | "
             f"{rate:8.2f}")
-    print("  slope under the dog (deg) | time share | median walking speed | failures | per minute | median speed 0.3 s before failing")
+    print("  slope under the dog (deg) | time share | median walking speed | failures | per minute | per 100 m | median speed 0.3 s before failing")
     bt = bin_time[lv].sum()
     for j in range(nb):
       sp = np.median(spd_samples[lv][j]) if spd_samples[lv][j] else float("nan")
       fs = np.median(bin_fail_speed[lv][j]) if bin_fail_speed[lv][j] else float("nan")
       print(f"  {BIN_NAMES[j]:25s} | {bin_time[lv][j] / bt:10.1%} | {sp:20.2f} | {int(bin_fail[lv][j]):8d} | "
-            f"{bin_fail[lv][j] / max(bin_time[lv][j] / 60, 1e-9):10.2f} | {fs:.2f}")
+            f"{bin_fail[lv][j] / max(bin_time[lv][j] / 60, 1e-9):10.2f} | "
+            f"{100 * bin_fail[lv][j] / max(bin_dist[lv][j], 1e-9):9.1f} | {fs:.2f}")
+    down = slice(0, 3); up = slice(4, 7)
+    for nm, sl_ in (("all downhill >5 deg", down), ("flat +-5 deg", slice(3, 4)), ("all uphill >5 deg", up)):
+      print(f"  -> {nm:20s}: {100 * bin_fail[lv][sl_].sum() / max(bin_dist[lv][sl_].sum(), 1e-9):5.1f} failures per 100 m"
+            f" ({int(bin_fail[lv][sl_].sum())} failures over {bin_dist[lv][sl_].sum():.0f} m)")
+    print(f"  stuck endings by what was in front 0.3 s before: {stuck_ctx[lv]}")
     ct = crest_time[lv]
     print(f"  at a crest (ground ahead >12 deg steeper downwards): time share {ct / bt:.1%}, "
           f"failures {crest_fail[lv]} ({crest_fail[lv] / max(tot_f, 1):.0%} of failures), "

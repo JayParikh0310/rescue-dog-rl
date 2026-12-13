@@ -333,3 +333,86 @@ def rescue_go1_skill_cont_route_env_cfg(play: bool = False) -> ManagerBasedRlEnv
   the single-skill dogs already average level 3)."""
   return rescue_go1_skill_route_env_cfg(play=play, memory=False,
                                         switch_iteration=2500, early_iteration=1000)
+
+
+# --- Run 7: finer level ladder + descent practice, continuing round 3 -------
+# Decided with Jay 2026-12-12 after the Run 6 diagnosis (docs/log.md):
+# slowing down everywhere hurt (more minutes in the rubble per route), the
+# uphill gain came with slope practice, and descents + block edges are where
+# the dog fails.
+
+LADDER_ROWS: tuple[tuple[int, float, float], ...] = (
+  (0, 0.5, 0.2),    # row 0 = level 0
+  (1, 0.5, 0.2),    # row 1 = level 1
+  (2, 0.5, 0.2),    # row 2 = level 2
+  (3, 0.15, 0.55),  # row 3 = "level 2.5": level-3 tile, only 15% level-3 patches
+  (3, 0.5, 0.2),    # row 4 = level 3
+  (4, 0.25, 0.45),  # row 5 = "level 3.5"
+  (4, 0.5, 0.2),    # row 6 = level 4 (the final exam's level 4)
+)
+LADDER_NAMES = ("0", "1", "2", "2.5", "3", "3.5", "4")
+LADDER_COLUMNS: tuple[str, ...] = ("mixed",) * 10 + ("slopes",) * 4 + ("steps", "objects")
+LADDER_SHARE = {"mixed": 0.65, "slopes": 0.25, "steps": 0.05, "objects": 0.05}
+
+
+def ladder_route_terrain_cfg(columns: tuple[str, ...] = LADDER_COLUMNS,
+                             seed: int | None = None) -> TerrainGeneratorCfg:
+  """7 rows (levels 0, 1, 2, 2.5, 3, 3.5, 4) x skill columns. Each column's
+  `proportion` = its skill's share of dogs (dogs keep their column)."""
+  from rescue_dog.terrains.rubble import RubbleTerrainCfg
+
+  per_type = {t: columns.count(t) for t in set(columns)}
+  return TerrainGeneratorCfg(
+    size=TILE_SIZE,
+    border_width=10.0,
+    num_rows=len(LADDER_ROWS),
+    num_cols=len(columns),
+    curriculum=True,
+    seed=seed,
+    sub_terrains={
+      f"{t}_{c}": RubbleTerrainCfg(proportion=LADDER_SHARE[t] / per_type[t], max_level=4,
+                                   skill=t, row_plan=LADDER_ROWS)
+      for c, t in enumerate(columns)
+    },
+    add_lights=True,
+  )
+
+
+def rescue_go1_ladder_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Run 7. Round-3 setup (same brain inputs, continues model_12546) with:
+  finer levels, mostly mixed rubble plus slope practice, descent / climb hard
+  starts, a speed cost only above 1.2 m/s, and falls costing more than pauses."""
+  cfg = rescue_go1_rubble_route_env_cfg(play=False)
+  assert cfg.scene.terrain is not None
+  cfg.scene.terrain.terrain_generator = ladder_route_terrain_cfg()
+  cfg.scene.terrain.max_init_terrain_level = 4  # rows 0-3 (levels 0-2.5): known ground
+
+  # Round-3 speed settings stay (progress paid up to 1.0 m/s, time penalty
+  # -0.25); only real sprinting costs (Run 6: a 0.8 m/s limit hurt).
+  cfg.rewards["overspeed"] = RewardTermCfg(func=mdp.overspeed, weight=-4.0,
+                                           params={"limit": 1.2})
+  # Kept from Run 6 (came with its better climbing): less pull to the
+  # standing pose, route time limits sized for 0.4 m/s.
+  cfg.rewards["pose"].weight = 0.2
+  route = cfg.commands["route"]
+  assert isinstance(route, mdp.RouteCommandCfg)
+  route.min_avg_speed = 0.4
+  # Falls cost more than pauses: crash +10 on top of the termination penalty
+  # (fall = 20); no-progress -1.5/s after 3 s (stuck after 8 s = 17.5).
+  cfg.rewards["crash"] = RewardTermCfg(func=mdp.crash_penalty, weight=-10.0)
+  cfg.rewards["no_progress"].weight = -1.5
+  cfg.rewards["no_progress"].params["grace_s"] = 3.0
+  # Hard starts: 30% of rounds; of those 40% on a mound top facing down,
+  # 20% at a mound foot facing up, 40% anywhere (now allowed near pieces).
+  route.hard_start_prob = 0.3
+  route.hard_start_downhill = 0.4
+  route.hard_start_uphill = 0.2
+  route.hard_start_clear = 0.25
+
+  if play:
+    cfg.observations["actor"].enable_corruption = False
+    cfg.events.pop("push_robot", None)
+    cfg.scene.terrain.terrain_generator = ladder_route_terrain_cfg(columns=("mixed", "slopes"))
+    cfg.scene.terrain.max_init_terrain_level = None
+    route.hard_start_prob = 0.0
+  return cfg

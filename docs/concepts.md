@@ -113,3 +113,18 @@ speed stays attractive. To change a behaviour, give it a direct cost. Here
 that's `overspeed`: −4 × (speed − 0.8 m/s)², zero below 0.8 m/s and growing
 quickly above it. The squared shape is gentle near the limit and harsh far
 above it.
+
+## Measuring risk fairly: per minute vs. per metre
+
+"Falls per minute" can mislead when comparing a fast and a slow walker: the
+slow one spends more minutes on every route. Run 6 fell as often *per
+minute* on steep descents as round 3, but at half the speed, so it fell
+twice as often *per metre*. Divide failures by distance covered (exposure),
+like accident statistics per km driven, to compare fairly.
+
+## Making mistakes cost the right amount
+
+Rewards set what the agent thinks is worse. Before Run 7, getting stuck for
+8 s cost about 22 points and a fall only 10, so a gamble down a slope looked
+cheaper than pausing. Run 7 makes a fall cost 20 and a full stuck round
+17.5. The agent can only learn caution if caution is the cheaper choice.

@@ -58,6 +58,8 @@ class RouteCommand(CommandTerm):
     self._ref_dist = torch.full((n,), 1.0e9, device=dev)
     self._prev_idx = torch.zeros(n, dtype=torch.long, device=dev)
     self.hard_started = torch.zeros(n, dtype=torch.bool, device=dev)
+    self.hard_mode = torch.zeros(n, dtype=torch.long, device=dev)
+    """0 normal/anywhere, 1 descent start, 2 climb start (for checks)."""
 
     self.metrics["success"] = torch.zeros(n, device=dev)
     self.metrics["waypoints_reached_frac"] = torch.zeros(n, device=dev)
@@ -164,6 +166,7 @@ class RouteCommand(CommandTerm):
     self._ref_dist[env_ids] = 1.0e9
     self._prev_idx[env_ids] = 0
     self.hard_started[env_ids] = False
+    self.hard_mode[env_ids] = 0
     length = first_leg + rem[:, 0]
     self.route_length[env_ids] = length
     self.time_limit[env_ids] = length / cfg.min_avg_speed + cfg.time_margin_s
@@ -227,7 +230,7 @@ class RouteCommand(CommandTerm):
     if not hasattr(self, "_ground"):
       self._build_ground()
     ter = self._env.scene.terrain
-    n, tries = len(pick), 8
+    n, tries = len(pick), 16
     tile = ter.terrain_levels[pick] * self._tile_cols + ter.terrain_types[pick]
     centre = self._env.scene.env_origins[pick, :2]
     count = self.num_waypoints[pick]
@@ -254,6 +257,30 @@ class RouteCommand(CommandTerm):
     gap = torch.norm(cand.unsqueeze(2) - pcs[:, None, :, :2], dim=-1) - pcs[:, None, :, 2]
     clear_ok = (gap > cfg.hard_start_clear).all(-1)
     ok = flat_ok & clear_ok
+
+    # Modes (Run 7): 0 = anywhere ok, 1 = mound top with the route going down
+    # ahead (descent practice), 2 = mound foot with the route going up ahead
+    # (keep the climbing skill). A dog whose mode finds no spot falls back to
+    # mode 0. Height change over the next 1 m along the leg direction:
+    leg_dir = end - prev
+    leg_dir = leg_dir / torch.norm(leg_dir, dim=-1, keepdim=True).clamp(min=1e-6)
+    ahead = local + cfg.hard_start_look * leg_dir
+    ax = (ahead[..., 0] / self._tile_res).long().clamp(0, N - 1)
+    ay = (ahead[..., 1] / self._tile_res).long().clamp(0, N - 1)
+    rows2 = torch.arange(n, device=dev).view(n, 1)
+    drop = g[rows2, ax, ay] - hs.mean(-1)  # [n, tries], <0 = going down
+    mode = torch.zeros(n, dtype=torch.long, device=dev)
+    r_mode = torch.rand(n, device=dev)
+    mode[r_mode < cfg.hard_start_downhill + cfg.hard_start_uphill] = 2
+    mode[r_mode < cfg.hard_start_downhill] = 1
+    want = torch.where((mode == 1).unsqueeze(1), drop < -cfg.hard_start_slope_drop,
+                       torch.where((mode == 2).unsqueeze(1), drop > cfg.hard_start_slope_drop,
+                                   torch.ones_like(ok)))
+    # Slope starts may stand on a mild slope themselves (looser footprint).
+    slope_ok = ((hs.max(-1).values - hs.min(-1).values) < cfg.hard_start_slope_flat) & clear_ok
+    good = slope_ok & want & (mode > 0).unsqueeze(1)
+    aimed = good.any(1)
+    ok = torch.where(aimed.unsqueeze(1), good, ok)
     has = ok.any(1)
     if not has.any():
       return
@@ -275,7 +302,10 @@ class RouteCommand(CommandTerm):
     self.metrics["route_length"][ids] = length
 
     head = torch.atan2(target[:, 1] - p[:, 1], target[:, 0] - p[:, 0])
-    yaw = head + torch.empty(len(ids), device=dev).uniform_(-math.pi / 2, math.pi / 2)
+    # Slope starts face (nearly) along the slope; others anywhere within +-90 deg.
+    spread = torch.where(aimed[sel], math.radians(20.0), math.pi / 2)
+    yaw = head + (2 * torch.rand(len(ids), device=dev) - 1) * spread
+    self.hard_mode[ids] = torch.where(aimed[sel], mode[sel], torch.zeros_like(mode[sel]))
     pose = torch.zeros(len(ids), 7, device=dev)
     pose[:, :2] = p
     pose[:, 2] = ground + self.robot.data.default_root_state[ids, 2] + 0.03
@@ -347,6 +377,15 @@ class RouteCommandCfg(CommandTermCfg):
   """A hard-start spot's 0.4 x 0.4 m footprint varies by less than this (m)."""
   hard_start_clear: float = 0.5
   """...and is at least this far (m) from any 3D rubble piece."""
+  hard_start_downhill: float = 0.0
+  """Share of hard starts placed where the route drops ahead (mound tops)."""
+  hard_start_uphill: float = 0.0
+  """Share of hard starts placed where the route rises ahead (mound feet)."""
+  hard_start_slope_drop: float = 0.15
+  """Height change (m) over the next `hard_start_look` m that counts as a slope."""
+  hard_start_look: float = 1.2
+  hard_start_slope_flat: float = 0.12
+  """Footprint height range allowed for slope starts (~15 deg over 0.4 m)."""
 
   def build(self, env: ManagerBasedRlEnv) -> RouteCommand:
     return RouteCommand(self, env)
