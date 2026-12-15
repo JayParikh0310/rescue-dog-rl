@@ -166,3 +166,14 @@ Continue round 3 (`model_12546`) on a finer ladder (levels 0, 1, 2, 2.5, 3,
 3.5, 4), 65% mixed / 25% slopes / 10% steps+objects, hard starts on mound
 tops facing down and mound feet facing up, speed cost only above 1.2 m/s,
 falls costing more than pauses. Task `RescueDog-Route-Ladder-Go1`.
+
+## Stage 2b Run 8 (agreed 2026-12-14 night)
+
+Continue Run 7 (`model_20545`) with memory (last 6 body readings) and a
+stuck timer as new inputs (network surgery, weights start at 0), gamma
+0.995 and a 0.8 m/s speed limit only on descents/crests. Task
+`RescueDog-Route-Memory-Go1`. Memory is also a prerequisite for Stage 3
+(slips can only be felt over time). If Run 8 does not clearly beat Run 7 on
+level 4 (~32%), the walking brain is near its limit for this setup: then
+ease the hardest terrain, lean on drone routing (Stage 6: terrain-blind vs
+drone-planned routes) and move the get-up stage earlier.

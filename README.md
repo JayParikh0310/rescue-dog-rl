@@ -13,7 +13,7 @@ RL course project (Winter 2026–27), VIT Vellore.
 - [x] Project setup (uv project, mjlab task plugin)
 - [x] Stage 1: A→B goal reaching on easy terrain (`RescueDog-Goal-Easy-Go1`, test run: 91% reach B)
 - [x] Stage 2a: follow waypoint routes on easy terrain (`RescueDog-Route-Easy-Go1`, test run: 88% finish routes)
-- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum (Run 7 ladder brain: level 3 64–77%, level 4 28–37% on unseen rubble)
+- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum (Run 8 memory brain: level 3 74–77%, level 4 28–39% on unseen rubble)
 - [ ] Stage 2c: levels 5–8 (gaps, ledges, overhangs, pits/drops)
 - [ ] Stage 3: realistic physics (friction, payload, pushes, loose rubble)
 - [ ] Stage 5: algorithm comparison (PPO vs off-policy) and ablations
@@ -71,6 +71,12 @@ uv run python scripts/eval_levels.py --task skillcont --checkpoint <model.pt> --
 # Diagnostic video: 3 dogs per level 2-4, wide + follow camera, failure labels
 uv run python scripts/record_diagnostic.py --checkpoint <model.pt>
 
+# Run 8 brains (memory inputs): add --memory to eval_levels / fall_analysis / record_diagnostic
+uv run python scripts/fall_analysis.py --memory --checkpoint <model.pt> [--stochastic]
+
+# Check that the Run 8 warm start (network surgery) acts exactly like the old brain
+uv run python scripts/check_surgery.py --checkpoint <run7 model.pt>
+
 # Quick check of the skill task (hard starts, phase switch) before a long run
 uv run python scripts/check_skill_task.py --checkpoint <model.pt>
 
@@ -91,6 +97,8 @@ uv run python scripts/record_timelapse.py --run-dir <run-dir>
 | `RescueDog-Route-Rubble-Go1` | 2b | Same routes across rubble piles (levels 0–4, real 3D debris from level 2) with an automatic level curriculum |
 | `RescueDog-Route-Skill-Go1` | 2b v2 | Skill curriculum (rough / slopes / steps / objects / mixed columns, two phases, hard starts, slow walking), fresh brain with 6-step memory |
 | `RescueDog-Route-SkillCont-Go1` | 2b v2 | Same skill curriculum, continuing the Stage 2b brain (no memory inputs) |
+| `RescueDog-Route-Ladder-Go1` | 2b Run 7 | Finer level ladder (0, 1, 2, 2.5, 3, 3.5, 4), descent/climb practice starts, speed cost above 1.2 m/s, crash penalty |
+| `RescueDog-Route-Memory-Go1` | 2b Run 8 | Run 7 plus memory (last 6 body readings) and a stuck timer as inputs, gamma 0.995, slower limit on descents; continues a Run 7 brain by network surgery |
 
 Example (Stage 1, ~12 min):
 

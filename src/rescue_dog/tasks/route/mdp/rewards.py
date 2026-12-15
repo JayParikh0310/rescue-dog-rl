@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import math
+
 import torch
 
 from mjlab.entity import Entity
@@ -152,3 +154,25 @@ def crash_penalty(env: ManagerBasedRlEnv,
     if name in tm.active_terms:
       out |= tm.get_term(name)
   return out.float() / env.step_dt
+
+
+def overspeed_crest(env: ManagerBasedRlEnv, limit: float = 1.2, crest_limit: float = 0.8,
+                    drop_deg: float = 12.0, command_name: str = "route",
+                    asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """Like `overspeed`, but the limit drops to `crest_limit` where the ground
+  falls away: on a descent steeper than `drop_deg` (0.3 m behind -> 0.3 m
+  ahead) or at a crest (0.3 m -> 1.0 m ahead). Added in Run 8 to test "the dog
+  gains too much speed going downhill" directly (Jay's video reading)."""
+  asset = env.scene[asset_cfg.name]
+  t = env.command_manager.get_term(command_name)
+  pos = asset.data.root_link_pos_w[:, :2]
+  q = asset.data.root_link_quat_w  # wxyz
+  yaw = torch.atan2(2 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]), 1 - 2 * (q[:, 2] ** 2 + q[:, 3] ** 2))
+  fwd = torch.stack([torch.cos(yaw), torch.sin(yaw)], -1)
+  g = t.ground_at  # type: ignore[attr-defined]
+  tan = math.tan(math.radians(drop_deg))
+  down_here = (g(pos + 0.3 * fwd) - g(pos - 0.3 * fwd)) < -0.6 * tan
+  crest = (g(pos + 1.0 * fwd) - g(pos + 0.3 * fwd)) < -0.7 * tan
+  lim = torch.where(down_here | crest, crest_limit, limit)
+  speed = torch.norm(asset.data.root_link_lin_vel_b[:, :2], dim=-1)
+  return (speed - lim).clamp(min=0.0) ** 2

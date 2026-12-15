@@ -26,7 +26,7 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
-from rescue_dog.tasks.route.env_cfg import RUBBLE_VARIANTS, rubble_route_terrain_cfg
+from rescue_dog.tasks.route.env_cfg import apply_memory_inputs, RUBBLE_VARIANTS, rubble_route_terrain_cfg
 
 TASK = "RescueDog-Route-Rubble-Go1"
 LAG = 15  # steps (0.3 s) before the end of the round
@@ -50,10 +50,14 @@ def main():
   p.add_argument("--dogs-per-tile", type=int, default=4)
   p.add_argument("--seconds", type=float, default=90.0)
   p.add_argument("--levels", default="3,4")
+  p.add_argument("--memory", action="store_true", help="Run 8 brain inputs (history + stuck timer)")
+  p.add_argument("--stochastic", action="store_true", help="sample actions with the training noise")
   a = p.parse_args()
 
   levels = [int(x) for x in a.levels.split(",")]
   cfg = load_env_cfg(TASK, play=True)
+  if a.memory:
+    apply_memory_inputs(cfg)
   cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=RUBBLE_VARIANTS,
                                                                  seed=a.terrain_seed)
   cfg.curriculum = {}
@@ -102,8 +106,9 @@ def main():
   crest_fail = {lv: 0 for lv in levels}
   frac_fail = {lv: [] for lv in levels}
   bin_dist = {lv: np.zeros(nb) for lv in levels}
-  stuck_ctx = {lv: {"blocked by piece": 0, "step/wall ahead": 0, "steep climb ahead": 0,
-                    "open ground": 0} for lv in levels}
+  STUCK_KINDS = ("blocked by piece", "sudden step ahead", "smooth slope ahead", "open/gentle ground")
+  stuck_ctx = {lv: {k: [] for k in STUCK_KINDS} for lv in levels}  # kind -> list of (size, speed)
+  path_r = torch.arange(1, int(0.8 / res) + 1, device=dev, dtype=torch.float32) * res  # 0.8 m, cell by cell
   time_in = {lv: np.zeros(6) for lv in levels}
   fails = {lv: {} for lv in levels}  # reason -> counts per situation
   speeds_fail, speeds_all = [], []
@@ -130,9 +135,12 @@ def main():
       to_wp = route.current_w()[:, :2] - pos[:, :2]
       to_wp = to_wp / torch.norm(to_wp, dim=-1, keepdim=True).clamp(min=1e-6)
       here = ground(pos[:, :2])
-      rise = torch.stack([ground(pos[:, :2] + r * to_wp) for r in (0.2, 0.35, 0.5, 0.65)], -1).max(-1).values - here
+      prof = torch.stack([here] + [ground(pos[:, :2] + r * to_wp) for r in path_r.tolist()], -1)
+      jump = (prof[:, 1:] - prof[:, :-1]).max(-1).values  # biggest rise between neighbouring cells
+      i65 = min(int(round(0.65 / res)), prof.shape[1] - 1)
+      climb = torch.rad2deg(torch.atan2(prof[:, i65] - here, torch.full_like(here, i65 * res)))
       rec = (slope.cpu().numpy(), speed.cpu().numpy(), gap.cpu().numpy(),
-             slope_ahead.cpu().numpy(), done_frac.cpu().numpy(), rise.cpu().numpy())
+             slope_ahead.cpu().numpy(), done_frac.cpu().numpy(), jump.cpu().numpy(), climb.cpu().numpy())
       hist.append(rec)
       if len(hist) > LAG + 1:
         hist.pop(0)
@@ -151,7 +159,8 @@ def main():
         crest_time[lv] += float(crest.sum()) * base.step_dt
       speeds_all.append(rec[1][moving])
 
-      obs, _, dones, _ = env.step(policy(obs))
+      act = policy(obs, stochastic_output=True) if a.stochastic else policy(obs)
+      obs, _, dones, _ = env.step(act)
       new = (route.time_at_goal > 0) & (route.time_at_goal <= base.step_dt + 1e-6) & ~arrived
       for i in torch.nonzero(new).flatten().tolist():
         reached[int(lv_np[i])] += 1
@@ -177,12 +186,18 @@ def main():
           crest_fail[lv_i] += int((old[3][i] - old[0][i]) < -12)
           frac_fail[lv_i].append(float(old[4][i]))
           if key == "stuck":
-            ctx = ("blocked by piece" if old[2][i] < 0.4 else "step/wall ahead" if old[5][i] > 0.15
-                   else "steep climb ahead" if old[3][i] > 20 else "open ground")
-            stuck_ctx[lv_i][ctx] += 1
+            if old[2][i] < 0.4:
+              kind, size = "blocked by piece", float(old[2][i])
+            elif old[5][i] > 0.08:
+              kind, size = "sudden step ahead", float(old[5][i])
+            elif old[6][i] > 10:
+              kind, size = "smooth slope ahead", float(old[6][i])
+            else:
+              kind, size = "open/gentle ground", float(old[6][i])
+            stuck_ctx[lv_i][kind].append((size, float(old[1][i])))
         arrived[d] = False
 
-  print(f"\n=== {a.label}  {a.checkpoint}")
+  print(f"\n=== {a.label}  {a.checkpoint}  ({'stochastic actions' if a.stochastic else 'deterministic actions'})")
   print(f"unseen mixed rubble seed {a.terrain_seed}, {per} dogs x {NCOL} tiles per level, {a.seconds:.0f} s")
   sa = np.concatenate(speeds_all)
   print(f"speed while walking: median {np.median(sa):.2f} m/s, 90th pct {np.percentile(sa, 90):.2f}; "
@@ -210,7 +225,26 @@ def main():
     for nm, sl_ in (("all downhill >5 deg", down), ("flat +-5 deg", slice(3, 4)), ("all uphill >5 deg", up)):
       print(f"  -> {nm:20s}: {100 * bin_fail[lv][sl_].sum() / max(bin_dist[lv][sl_].sum(), 1e-9):5.1f} failures per 100 m"
             f" ({int(bin_fail[lv][sl_].sum())} failures over {bin_dist[lv][sl_].sum():.0f} m)")
-    print(f"  stuck endings by what was in front 0.3 s before: {stuck_ctx[lv]}")
+    nst = sum(len(v) for v in stuck_ctx[lv].values())
+    print(f"  stuck endings ({nst}), by the ground towards the waypoint 0.3 s before:")
+    units = {"blocked by piece": ("gap to piece", "m"), "sudden step ahead": ("step height", "m"),
+             "smooth slope ahead": ("climb angle over 0.65 m", "deg"), "open/gentle ground": ("climb angle", "deg")}
+    for kind, v in stuck_ctx[lv].items():
+      if not v:
+        print(f"    {kind:20s}: 0")
+        continue
+      sz = np.array([x[0] for x in v]); sp = np.array([x[1] for x in v])
+      nm, u = units[kind]
+      print(f"    {kind:20s}: {len(v):3d} ({len(v) / max(nst, 1):.0%})  {nm}: median {np.median(sz):.2f} {u}, "
+            f"range {sz.min():.2f}-{sz.max():.2f}; standing still (<0.1 m/s): {np.mean(sp < 0.1):.0%}")
+    st = np.array([x[0] for x in stuck_ctx[lv]["sudden step ahead"]])
+    if len(st):
+      print(f"      step heights: <15 cm {np.sum(st < 0.15)}, 15-22 cm {np.sum((st >= 0.15) & (st < 0.22))}, "
+            f">=22 cm {np.sum(st >= 0.22)}")
+    sl = np.array([x[0] for x in stuck_ctx[lv]["smooth slope ahead"]])
+    if len(sl):
+      print(f"      slope angles: 10-15 deg {np.sum(sl < 15)}, 15-25 deg {np.sum((sl >= 15) & (sl < 25))}, "
+            f">=25 deg {np.sum(sl >= 25)}")
     ct = crest_time[lv]
     print(f"  at a crest (ground ahead >12 deg steeper downwards): time share {ct / bt:.1%}, "
           f"failures {crest_fail[lv]} ({crest_fail[lv] / max(tot_f, 1):.0%} of failures), "

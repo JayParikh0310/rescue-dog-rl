@@ -49,3 +49,16 @@ def rescue_go1_ladder_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg.max_iterations = 8000
   cfg.save_interval = 10
   return cfg
+
+
+def rescue_go1_memory_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
+  """Run 8: continues the Run 7 brain with new inputs (runner.SurgeryRunner).
+  gamma 0.99 -> 0.995: the dog looks ~4 s ahead instead of ~2 s (at 50
+  decisions/s), so the cost of freezing (stuck ending after 8 s) and of
+  reaching a crest too fast (fall 1-2 s later) become visible to it.
+  Checkpoints every 50 iterations (Run 7's every-10 used 8.6 GB)."""
+  cfg = rescue_go1_ladder_route_ppo_cfg()
+  cfg.algorithm.gamma = 0.995
+  cfg.max_iterations = 8000
+  cfg.save_interval = 50
+  return cfg

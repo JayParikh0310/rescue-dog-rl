@@ -203,7 +203,7 @@ class RouteCommand(CommandTerm):
         tiles[k] = h.T  # back to [x, y]
         half = float(m.hfield_size[hf][0])
         res = 2 * half / nc
-      else:
+      elif m.geom_rbound[g] < 3.0:  # skip the terrain border boxes (100 m long): not rubble
         pieces.setdefault(k, []).append((xy[0], xy[1], float(m.geom_rbound[g])))
     n = next(iter(tiles.values())).shape[0]
     grid = np.zeros((rows * cols, n, n), dtype=np.float32)
@@ -217,6 +217,19 @@ class RouteCommand(CommandTerm):
     self._ground = torch.tensor(grid, device=dev)
     self._pieces = torch.tensor(pc, device=dev)
     self._tile_half, self._tile_res, self._tile_cols = half, res, cols
+
+  def ground_at(self, xy: torch.Tensor) -> torch.Tensor:
+    """Heightfield ground height [num_envs] under world points xy [num_envs, 2],
+    on each dog's own tile (3D rubble pieces not included). Run 8 (crest speed limit)."""
+    if not hasattr(self, "_ground"):
+      self._build_ground()
+    ter = self._env.scene.terrain
+    tile = ter.terrain_levels * self._tile_cols + ter.terrain_types
+    N = self._ground.shape[-1]
+    local = xy - (self._env.scene.env_origins[:, :2] - self._tile_half)
+    ix = (local[:, 0] / self._tile_res).long().clamp(0, N - 1)
+    iy = (local[:, 1] / self._tile_res).long().clamp(0, N - 1)
+    return self._ground[tile, ix, iy]
 
   def _hard_start(self, env_ids: torch.Tensor) -> None:
     """Move some resetting dogs to a gentle, piece-free spot along their route,

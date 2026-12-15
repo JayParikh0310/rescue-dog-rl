@@ -435,7 +435,7 @@ route covered; `logs/fall_analysis_downhill.log`). Level 4:
   | unseen 3141 | 94% | 77% | 31% | 92 / 64 / 19% |
   | unseen 5555 | 97% | 75% | 37% | 93 / 64 / 23% |
   | seen 7270 | 95% | 68% | 40% | n/a |
-  | 2027 + sensor noise | 88% | 57% | 29% | L4 14% |
+  | 2027 + action noise (stochastic) | 88% | 57% | 29% | L4 14% |
 
   Per skill at L4 (unseen 2027): rough 100%, steps 90%, objects 95%,
   slopes 51% (Run 6: 40%, so the uphill skill was kept and improved),
@@ -450,6 +450,88 @@ route covered; `logs/fall_analysis_downhill.log`). Level 4:
   ~22), flat 4.0 (round 3 ~7, Run 6 ~11). Uphill failures happen at
   ~0.05 m/s: the dog stalls and gets stuck rather than falling. Stuck
   endings: 104 of 339 failures (31%); what was ahead: piece 43, step/wall
-  44, open ground 15. So "random pauses" are mostly real blocks, not
-  freezing in the open. Median route covered before failing: 35%.
+  44, open ground 15. Median route covered before failing: 35%.
+  **Correction (next day):** the "step/wall ahead" label counted any 15 cm
+  rise within 0.65 m, which includes plain slopes of ~13°+, so the claim
+  "mostly real blocks" was wrong; see the stuck check below.
+- **Video:** `videos/diagnostic/run7_slopes4_mixed34.mp4` (same tiles as
+  Run 6's). Rounds ended: slopes L4 reached 9 / fell 2 / stuck 4 / left
+  route 1; mixed L3 reached 12 / stuck 2; mixed L4 reached 4 / fell 5 /
+  stuck 6 / body hit 1. Jay: stuck dogs stop on ground that looks
+  crossable (e.g. a plain slope).
+- **Stuck check** (`fall_analysis.py` with a new stuck classifier: walks
+  the ground towards the waypoint cell by cell, separates sudden steps
+  from smooth slopes; `logs/fall_analysis_run7_stuck.log`). L4, 100 stuck
+  endings: piece 39, step 28 (median 12 cm, max 20 cm, none >= 22 cm),
+  smooth slope 21 (median 17°), open ground 12; 75-92% standing still.
+  The same brain crosses the steps-only L4 tile 90% of the time, so these
+  are **hesitations, not physical limits**. With action noise: stuck
+  100 -> 75 and stuck dogs wiggle instead of standing (16-24% still), but
+  falls + body hits 190 -> 268 and reached 152 -> 115: the freeze is a
+  learned "don't know what to do" response, not an exam artefact.
+  Bug found: the 4 terrain border boxes (100 m long) were in the "rubble
+  piece" list (route_command `_build_ground`), inflating "blocked by piece"
+  in the analysis and blocking hard starts on the ~4 tiles nearest them;
+  fixed (pieces with bounding radius >= 3 m skipped).
+
+## Run 8: memory + stuck timer + longer outlook, continuing Run 7 (2026-12-15, from ~01:45 IST)
+
+- **Why:** the stuck check (above). Two causes reinforce each other:
+  (1) no memory: a dog that has stopped sees nearly the same picture every
+  step and keeps choosing "stand"; it also cannot work out its own speed
+  (true speed is critic-only), which makes downhill speed control and
+  noticing trips hard; (2) gamma 0.99 at 50 decisions/s = ~2 s outlook: a
+  fall now costs 20, while freezing costs ~1.5/s of which only ~2 s
+  "counts", so freezing looks ~7x cheaper than a risky step.
+- **Task:** `RescueDog-Route-Memory-Go1` = Run 7's ladder setup plus:
+  - actor sees the last 6 body readings (0.12 s) of angular velocity,
+    gravity, joint positions/velocities and actions; actor and critic get
+    `stuck_time` (seconds without progress / 8, capped at 1);
+  - `overspeed_crest`: speed limit 0.8 m/s on descents >12° or at a crest
+    (ground 0.3-1.0 m ahead drops >12°), 1.2 m/s elsewhere (tests Jay's
+    "too fast downhill" idea directly);
+  - gamma 0.995 (~4 s outlook); checkpoints every 50 iterations.
+- **Warm start by network surgery** (`runner.SurgeryRunner`): Run 7's
+  weights are copied to the matching inputs (history terms: newest frame),
+  new input columns start at weight 0, normaliser stats copied per frame,
+  optimizer restarted. `scripts/check_surgery.py`: largest action
+  difference to Run 7 over 100 steps x 64 dogs = 1.9e-6 (PASS). Actor
+  593 -> 804 inputs, critic 620 -> 621. First 100 updates: critic only
+  (actor parameters put back after each update) so the critic adapts to
+  the new gamma before it steers the actor.
+- **Smoke test:** 10 iterations, 1.95 s/iteration (Run 7 1.57 s: history
+  buffers), value loss 1.8 -> 0.6. Eval scripts got `--memory` and were
+  tested on a Run 8 checkpoint.
+- **Run:** 7000 iterations (20545 -> 27544), ~3.8 h, then exams, per-skill
+  check, fall analysis (deterministic + stochastic) and mid-run exams
+  (`logs/run8_memory.sh`, status in `logs/run8_status.log`).
+- **Training:** 01:40 -> 04:54 IST (3 h 13 min, ~1.67 s/iteration). Critic
+  warm-up ended cleanly after 100 updates. Row mean 4.36 at the end (Run 7
+  4.34); 23% on L3, 33% on L3.5, 21% on L4.
+- **Results:** `run8_memory/model_27544.pt`. Exam (3 dogs/tile, 90 s),
+  reached survivor, Run 8 vs Run 7:
+
+  | terrain | L2 | L3 | L4 | Run 7 L2 / L3 / L4 |
+  |---|---|---|---|---|
+  | unseen 2027 | 91% | 74% | 28% | 92 / 64 / 28% |
+  | unseen 3141 | 96% | 76% | 39% | 94 / 77 / 31% |
+  | unseen 5555 | 97% | 77% | 36% | 97 / 75 / 37% |
+  | seen 7270 | 96% | 77% | 45% | 95 / 68 / 40% |
+  | 2027 + action noise | 88% | 75% | 29% | 88 / 57 / 29% |
+
+  Unseen average: L3 76% (Run 7 72%), L4 34% (Run 7 32%). Per skill at L4:
+  rough 96, slopes 62 (Run 7 51), steps 84 (90), objects 86 (95), mixed 38
+  (35). Mid-run L4 (2027): 21550 26%, 22550 28%, 24550 30%, 26550 32%,
+  27544 28%: flat.
+- **Fall analysis L4 (deterministic), Run 8 vs Run 7:** reached 34% vs 34%;
+  stuck 71 vs 100; fell 102 vs 115; **body hit 99 vs 75**; downhill >5°
+  5.1 vs 8.5 failures per 100 m (down >20°: 7.5 vs ~11); flat 3.8 vs 3.8;
+  uphill 17.3 vs 17.6; crest failures 52 (19%) vs 30 (9%). Stuck dogs:
+  steps still small (median 11 cm, none >= 22 cm), slopes median 23°.
+- **Verdict:** the targeted problems improved (stuck -29%, downhill
+  failures per metre -40%, L3 much steadier under action noise 57 -> 75%),
+  but level 4 overall only +2 points (inside exam noise): the gains were
+  eaten by more body hits and crest failures. By the rule agreed before the
+  run (clearly beat ~32%), the walking brain is close to its limit for this
+  setup.
 

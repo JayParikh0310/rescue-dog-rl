@@ -39,6 +39,7 @@ from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
 from rescue_dog.tasks.route.env_cfg import (
+  apply_memory_inputs,
   RUBBLE_VARIANTS,
   SKILL_COLUMNS,
   rubble_route_terrain_cfg,
@@ -64,6 +65,7 @@ def parse_args():
   p.add_argument("--checkpoint", required=True)
   p.add_argument("--task", choices=list(TASKS), default="rubble")
   p.add_argument("--terrain", choices=["seen", "unseen"], default="seen")
+  p.add_argument("--memory", action="store_true", help="Run 8 brain inputs (history + stuck timer)")
   p.add_argument("--stochastic", action="store_true")
   p.add_argument("--terrain-seed", type=int, default=None, help="override the unseen terrain seed")
   p.add_argument("--dogs-per-tile", type=int, default=6)
@@ -82,6 +84,8 @@ def main():
     seed = a.terrain_seed if a.terrain_seed is not None else UNSEEN_TERRAIN_SEED
   TASK = TASKS[a.task]
   cfg = load_env_cfg(TASK, play=True)  # no pushes, no observation noise
+  if a.memory:
+    apply_memory_inputs(cfg)
   skill = a.task in ("skill", "skillcont")
   if skill:
     columns = SKILL_COLUMNS

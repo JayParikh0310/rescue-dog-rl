@@ -48,3 +48,13 @@ def ray_distances(
   cap = max_distance if max_distance is not None else sensor.cfg.max_distance
   d = sensor.data.distances
   return torch.where(d < 0, torch.full_like(d, cap), d.clamp(max=cap))
+
+
+def stuck_time(env: ManagerBasedRlEnv, command_name: str = "route", scale_s: float = 8.0) -> torch.Tensor:
+  """Seconds since the dog last got 0.25 m closer to its waypoint, divided by
+  `scale_s` and capped at 1 (8 s = the stuck limit). Added in Run 8: without
+  it (and without memory) a dog that has stopped sees the same picture every
+  step and keeps choosing "stand", so it cannot tell it should try something
+  else."""
+  t = _term(env, command_name)
+  return (t.no_progress_time / scale_s).clamp(0.0, 1.0).unsqueeze(-1)

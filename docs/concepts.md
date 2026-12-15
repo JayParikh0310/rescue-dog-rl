@@ -128,3 +128,32 @@ Rewards set what the agent thinks is worse. Before Run 7, getting stuck for
 8 s cost about 22 points and a fall only 10, so a gamble down a slope looked
 cheaper than pausing. Run 7 makes a fall cost 20 and a full stuck round
 17.5. The agent can only learn caution if caution is the cheaper choice.
+
+## Network surgery: adding inputs without losing the skill
+
+To give a trained brain new inputs (Run 8: memory and a stuck timer) we
+widen its first layer. Old weights go to the matching inputs; the new
+inputs get weight 0, so on day one the brain acts exactly as before, and
+training slowly learns what the new inputs are worth. (The same trick is
+known from OpenAI's "Dota 2 with large-scale deep RL" paper, which calls
+it "surgery".) We check it with `scripts/check_surgery.py`: the widened
+brain's actions match the old brain's to 0.000002.
+
+## Discount factor = how far ahead the agent looks
+
+Reward k steps away is weighted by gamma^k. The rough "horizon" is
+1/(1-gamma) steps: gamma 0.99 at 50 decisions/s = 100 steps = 2 s;
+0.995 = 4 s. A dog with a 2 s outlook barely feels a penalty that arrives
+8 s later (the stuck ending), so freezing looks cheap compared with a
+risky step whose fall would cost now. Longer outlook = sees long-term
+costs, but values are noisier and learning can be slower. Video: David
+Silver's RL course, Lecture 2 (Markov Decision Processes), YouTube.
+
+## Why memory matters for a walking robot
+
+With only the current reading the brain cannot tell how fast it is going
+(no speedometer), whether a foot just slipped, or that it has been
+standing still for 5 s. A short history (last 6 readings = 0.12 s) lets
+it compute these from changes over time, like a person judging speed by
+how the world moves past. Video: "Learning quadrupedal locomotion over
+challenging terrain" (ETH Zurich, Science Robotics 2020) on YouTube.

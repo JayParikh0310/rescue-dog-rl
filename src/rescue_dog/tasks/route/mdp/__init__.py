@@ -1,13 +1,14 @@
 from rescue_dog.tasks.goal_reach.mdp.rewards import termination_penalty
 
 from .curriculums import route_terrain_levels, skill_phase
-from .observations import ray_distances, route_time_left, waypoints_b
+from .observations import ray_distances, route_time_left, stuck_time, waypoints_b
 from .rewards import (
   crash_penalty,
   feet_stumble,
   heading_to_waypoint,
   no_progress,
   overspeed,
+  overspeed_crest,
   route_progress,
   route_time_penalty,
   stall,
@@ -26,6 +27,7 @@ __all__ = [
   "no_progress",
   "off_route",
   "overspeed",
+  "overspeed_crest",
   "rested_at_goal",
   "route_terrain_levels",
   "skill_phase",
@@ -37,6 +39,7 @@ __all__ = [
   "stall",
   "stand_at_final",
   "stuck",
+  "stuck_time",
   "termination_penalty",
   "waypoint_bonus",
   "waypoints_b",

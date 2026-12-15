@@ -416,3 +416,34 @@ def rescue_go1_ladder_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.scene.terrain.max_init_terrain_level = None
     route.hard_start_prob = 0.0
   return cfg
+
+
+MEMORY_TERMS = ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions")
+
+
+def apply_memory_inputs(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
+  """Run 8 brain inputs on top of the round-3 layout: the actor sees its last
+  HISTORY_STEPS body readings (lets it work out its own speed, notice a slip or
+  a trip) and both actor and critic get `stuck_time` (seconds without
+  progress). Also used by the eval / video scripts (`--memory`) so they can
+  run Run 8 brains on any terrain."""
+  actor = cfg.observations["actor"].terms
+  critic = cfg.observations["critic"].terms
+  for name in MEMORY_TERMS:
+    actor[name] = replace(actor[name], history_length=HISTORY_STEPS, flatten_history_dim=True)
+  for group in (actor, critic):
+    group["stuck_time"] = ObservationTermCfg(func=mdp.stuck_time, params={"command_name": "route"})
+  return cfg
+
+
+def rescue_go1_memory_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Run 8. Run 7's ladder setup, continuing the Run 7 brain, plus:
+  memory + stuck timer as inputs (the new inputs start with zero weights, see
+  runner.SurgeryRunner), and a lower speed limit (0.8 m/s) only on descents
+  and at crests (1.2 m/s elsewhere). The longer outlook (gamma 0.995) is in
+  rl_cfg."""
+  cfg = rescue_go1_ladder_route_env_cfg(play=play)
+  apply_memory_inputs(cfg)
+  cfg.rewards["overspeed"] = RewardTermCfg(func=mdp.overspeed_crest, weight=-4.0,
+                                           params={"limit": 1.2, "crest_limit": 0.8})
+  return cfg

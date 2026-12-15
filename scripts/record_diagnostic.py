@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from record_course import add_geom, label, load_font  # noqa: E402
 from rubble_gallery import DOG_COLORS, set_cam, shot  # noqa: E402
 
-from rescue_dog.tasks.route.env_cfg import rubble_route_terrain_cfg, skill_route_terrain_cfg  # noqa: E402
+from rescue_dog.tasks.route.env_cfg import apply_memory_inputs, rubble_route_terrain_cfg, skill_route_terrain_cfg  # noqa: E402
 
 TASKS = {"rubble": "RescueDog-Route-Rubble-Go1", "skillcont": "RescueDog-Route-SkillCont-Go1",
          "skill": "RescueDog-Route-Skill-Go1"}
@@ -64,6 +64,7 @@ def parse_args():
   p.add_argument("--tiles", default=None,
                  help="skill tasks: three skill:level tiles, e.g. slopes:4,mixed:3,mixed:4")
   p.add_argument("--caption", default="Final Stage 2b brain on unseen rubble")
+  p.add_argument("--memory", action="store_true", help="Run 8 brain inputs (history + stuck timer)")
   p.add_argument("--max-frames", type=int, default=0, help="stop early (timing test)")
   return p.parse_args()
 
@@ -77,6 +78,8 @@ def main():
   per = a.dogs_per_tile
   TASK = TASKS[a.task]
   cfg = load_env_cfg(TASK, play=True)
+  if a.memory:
+    apply_memory_inputs(cfg)
   if a.tiles:  # (name, level, column) per shown tile
     pairs = [(t.split(":")[0], int(t.split(":")[1])) for t in a.tiles.split(",")]
     skills = tuple(dict.fromkeys(sk for sk, _ in pairs))
