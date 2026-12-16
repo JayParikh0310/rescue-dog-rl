@@ -535,3 +535,126 @@ route covered; `logs/fall_analysis_downhill.log`). Level 4:
   run (clearly beat ~32%), the walking brain is close to its limit for this
   setup.
 
+
+### Body-hit diagnosis and GPU-memory check (2026-12-15)
+
+- `fall_analysis.py` gained a body-hit probe (analysis-only contact sensor
+  on trunk + head with world position and direction, recorded by wrapping
+  the trunk_contact rule at the moment it fires). Log:
+  `logs/fall_analysis_bodyhits.log` (Run 8 and Run 7, levels 3-4, unseen 2027).
+- **~80% of "body hits" are the head**: the underside of the head sphere
+  (6 cm radius, 0.24 m in front of the trunk centre, ahead of the front
+  hips) pushed from below, on step edges or 3D pieces about equally. Nose
+  pitched down at the moment: median +19-22° (Run 8) vs +16° (Run 7). Run 8
+  also carries its trunk lower (median 0.27 m above the ground vs 0.30 m)
+  and is slow at the moment (~0.45 m/s). So the problem is **nose-dipping**
+  (crouching and pitching forward while braking or stepping down), not belly
+  scraping. L4 Run 8: 27 of 100 hits at a crest, 17 downhill, 55 on flat
+  ground next to pieces (60% within 0.3 m of a piece).
+- **GPU memory:** 1024 dogs already peak at 7.4 GB of 8 GB; 1536 and 2048
+  fail at CUDA-graph creation. More dogs per step is not possible on this
+  laptop without shrinking the contact buffers.
+
+
+## Run 9: "keep your head up" (2026-12-15/16, overnight)
+
+**Task** `RescueDog-Route-HeadUp-Go1` (`rescue_go1_headup_route_env_cfg`),
+continuing Run 8's `model_27544` (same brain inputs, so a plain load; the
+SurgeryRunner still gives the critic 100 warm-up updates for the new
+penalties). 6000 iterations, 1024 dogs, gamma 0.995. Pipeline
+`logs/run9_headup.sh` (train -> exams -> per-skill -> fall analysis ->
+penalty check -> mid exams -> video), status in `logs/run9_status.log`.
+
+**What changed (from the body-hit diagnosis above):** three dense warning
+penalties that act *before* a touch, plus more top-level practice:
+- `head_clearance` (-2/s at most): gap between the bottom of the head sphere
+  and the highest height-scan hit (ground or rubble piece) within 12 cm of a
+  point 8 cm ahead of the head. 0 above 10 cm, rising linearly to full at 0.
+- `nose_dive` (-1/s at most): nose-down pitch beyond (downhill slope + 10°),
+  full at 20° beyond. Leaning into a descent is free; uphill counts as flat.
+- `low_body` (-1/s at most): trunk below 0.25 m above the heightfield, full
+  at 0.17 m. No reward for standing taller (keeps crawling possible later).
+- Curriculum: a dog promoted off level 4 goes to a random row of 3.5-4
+  (`graduate_min_row=5`) instead of any row.
+
+**Pre-check** (`scripts/check_headup_terms.py`, Run 8 brain, no training,
+levels 3-4 unseen 2027, 128 dogs x 60 s; first settings: margin 8 cm,
+height target 0.27 m):
+- Normal walking: head gap median 0.23 m (p5 0.09), trunk height median
+  0.31 m (p5 0.21), nose-down-beyond-slope median -2° (p95 +13°).
+- Active in normal walking: head 3.3%, nose 10.8%, height **25.4%** (too
+  often -> target lowered to 0.25 m). Total cost ~0.17/s (progress pays ~3/s).
+- 104 body hits: the head warning was on in 84% of the 0.5 s before (78% at
+  half strength or more), nose 71%, height 73%, at least one of them 100%.
+  But the head warning only came on ~0.06 s before the hit (head gap 0.22 m
+  half a second before, 0.01 m at the hit) -> margin widened to 10 cm.
+  Nose-down beyond slope: -4° half a second before, +8° at the hit;
+  trunk 0.34 m -> 0.26 m. The dive happens fast, in the last half-second.
+
+**Training:** 00:46-03:42 IST 2026-12-16, iterations 27544 -> 33543,
+1.55 s/iteration, 6.3 GB GPU. Training level mean ~5.2 (row 3.5+) with
+~40% of dogs on level 4 (Run 8: 4.4 and 23%), so mean training reward fell
+(+4.7 -> about -3): harder ground, not a worse brain. The new penalties cost
+only ~0.03 per round.
+
+**Exam** (`run9_headup/model_33543.pt`, 3 dogs per tile, 90 s; reached survivor):
+
+| Exam | L2 | L3 | L4 | Run 8 L3 / L4 |
+|---|---|---|---|---|
+| Unseen 2027 | 92% | 83% | **43%** | 74 / 28% |
+| Unseen 3141 | 97% | 82% | **52%** | 76 / 39% |
+| Unseen 5555 | 98% | 81% | **48%** | 77 / 36% |
+| Seen 7270 | 98% | 84% | 48% | 77 / 45% |
+| 2027 + action noise | 90% | 74% | 40% | 75 / 29% |
+
+Unseen averages: **L3 82% (Run 8 76%), L4 48% (Run 8 34%)**: the biggest
+level-4 gain so far, and seen = unseen (no overfitting). Levels 0-1 100%.
+Level-4 median speed 1.01-1.06 m/s (slightly slower).
+
+**Per skill** (unseen 2027, L4; Run 8 in brackets): rough 98 (96), slopes
+**76 (62)**, steps 85 (84), objects 92 (86), mixed 36 (38). Odd dip: objects
+L3 74% (61 rounds; probably noise, objects L4 is 92%).
+
+**Over training** (unseen 2027, L4): Run 8 final 28% -> 37 (28550), 35
+(29550), 37 (30550), 38 (31550), 44 (32550), 43 (33543). Most of the gain
+came in the first 1000 iterations; the last step up may partly be exam noise.
+
+**Fall analysis** (`logs/fall_analysis_run9.log`, unseen 2027, 64 dogs per
+level, 90 s; Run 8 in brackets):
+
+| Level 4, deterministic | Run 9 | Run 8 |
+|---|---|---|
+| Reached survivor | **176 of 383 rounds (46%)** | 145 of 423 (34%) |
+| Body hits | **64** | 99 |
+| Falls | 75 | 102 |
+| Stuck | 59 | 71 |
+| Crest failures | **21** | 52 |
+| Failures per 100 m uphill / downhill / flat | 10.6 / 4.4 / 2.9 | 17.3 / 5.1 / - |
+| Body hits: head share, nose pitch at hit | 62%, +10° | 78%, +19° |
+
+- Level 3: failures 72 vs 119 (body hits 19 vs 36, stuck 20 vs 37).
+- With action noise, L4: reached 35% vs 28%, body hits 73 vs 110, falls
+  109 vs 142.
+- Stuck endings are still steps (median 12 cm) and slopes (~19°) that the
+  dog can cross; that problem is smaller but not gone.
+
+**Penalty check, final brain vs Run 8** (`logs/headup_check_run9.log`,
+levels 3-4, 128 dogs x 60 s): normal-walking head gap p5 0.12 m (Run 8
+0.09), trunk p5 0.24 m (0.22), nose-down p95 +11.7° (+13.3°); warnings
+active 2.4 / 7.5 / 7.4% of the time (6.2 / 10.9 / 15.7%). Body hits 62 vs
+74. The remaining hits still come fast (warning on ~0.06 s before, gap 0.23
+m half a second before). Note: the same Run 8 brain gave 104 hits in the
+pre-check and 74 here (same tiles); body-hit counts from one 60 s run swing
+by about +-30%, so the fall analysis (90 s, more rounds) and the exams are
+the numbers to trust.
+
+**Video:** `videos/diagnostic/run9_slopes4_mixed34.mp4` (same tiles as the
+Run 7 video). Rounds ended: slopes L4 reached 10 / fell 1 / stuck 1; mixed
+L3 reached 9 / stuck 1 / body hit 1; mixed L4 reached 9 / fell 3 / stuck 2
+/ body hit 1 (Run 7: 4 / 5 / 6 / 1).
+
+**Verdict:** a real improvement, the biggest since Stage 2b started.
+Level 4 34% -> 48% on unseen rubble, body hits down about a third, crest
+failures more than halved, and the nose is ~10° higher at the remaining
+hits. Not yet separated: how much comes from the head-up penalties vs. the
+extra level-4 practice (needs a one-change ablation run). Run folder 1.5 GB.

@@ -176,3 +176,91 @@ def overspeed_crest(env: ManagerBasedRlEnv, limit: float = 1.2, crest_limit: flo
   lim = torch.where(down_here | crest, crest_limit, limit)
   speed = torch.norm(asset.data.root_link_lin_vel_b[:, :2], dim=-1)
   return (speed - lim).clamp(min=0.0) ** 2
+
+
+# --- Run 9: "keep your head up" (after the body-hit probe, 2026-12-15) ------
+# The probe showed ~80% of body hits are the head sphere (24 cm ahead of the
+# trunk centre) touching an edge or piece from below while the dog is pitched
+# ~20 deg nose-down and crouched. These three terms warn *before* the touch.
+
+_HEAD_OFFSET = (0.24, 0.0, 0.0)  # head_collision centre in the trunk frame (Go1)
+_HEAD_RADIUS = 0.06
+
+
+def _yaw_forward(q: torch.Tensor) -> torch.Tensor:
+  yaw = torch.atan2(2 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]), 1 - 2 * (q[:, 2] ** 2 + q[:, 3] ** 2))
+  return torch.stack([torch.cos(yaw), torch.sin(yaw)], -1)
+
+
+def head_clearance_raw(env: ManagerBasedRlEnv, sensor_name: str = "terrain_scan",
+                       ahead: float = 0.08, reach: float = 0.12,
+                       asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """Gap (m) between the bottom of the head sphere and the highest thing
+  (ground or rubble piece) the height-scan rays hit within `reach` of a point
+  `ahead` m in front of the head. +1 when no ray is near (nothing below)."""
+  from mjlab.utils.lab_api.math import quat_apply
+
+  asset: Entity = env.scene[asset_cfg.name]
+  q = asset.data.root_link_quat_w
+  off = torch.tensor(_HEAD_OFFSET, device=env.device).expand(q.shape[0], 3)
+  head = asset.data.root_link_pos_w + quat_apply(q, off)
+  centre = head[:, :2] + ahead * _yaw_forward(q)
+  data = env.scene[sensor_name].data
+  near = (data.distances >= 0) & (torch.norm(data.hit_pos_w[..., :2] - centre[:, None], dim=-1) < reach)
+  top = torch.where(near, data.hit_pos_w[..., 2], torch.full_like(data.distances, -1e3)).amax(-1)
+  gap = head[:, 2] - _HEAD_RADIUS - top
+  return torch.where(near.any(-1), gap, torch.ones_like(gap))
+
+
+def head_clearance(env: ManagerBasedRlEnv, margin: float = 0.08, sensor_name: str = "terrain_scan",
+                   asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """0..1 (use a negative weight): 0 while the head's underside is more than
+  `margin` above whatever is under / just ahead of it, rising linearly to 1 at
+  contact. Uses the height scan, so it sees rubble pieces too."""
+  gap = head_clearance_raw(env, sensor_name=sensor_name, asset_cfg=asset_cfg)
+  return ((margin - gap) / margin).clamp(0.0, 1.0)
+
+
+def _pitch_down(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
+  """Nose-down pitch (rad, + = nose down) from the gravity direction in the body."""
+  g = env.scene[asset_cfg.name].data.projected_gravity_b
+  return torch.asin(g[:, 0].clamp(-1.0, 1.0))
+
+
+def _slope_down(env: ManagerBasedRlEnv, command_name: str, asset_cfg: SceneEntityCfg) -> torch.Tensor:
+  """Downhill slope (rad, + = ground falls away ahead) of the heightfield
+  along the heading, 0.3 m behind -> 0.3 m ahead."""
+  asset = env.scene[asset_cfg.name]
+  t = env.command_manager.get_term(command_name)
+  pos = asset.data.root_link_pos_w[:, :2]
+  fwd = _yaw_forward(asset.data.root_link_quat_w)
+  g = t.ground_at  # type: ignore[attr-defined]
+  return torch.atan((g(pos - 0.3 * fwd) - g(pos + 0.3 * fwd)) / 0.6)
+
+
+def nose_dive(env: ManagerBasedRlEnv, allow_deg: float = 10.0, scale_deg: float = 10.0,
+              command_name: str = "route", asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """0..1 (use a negative weight): nose-down pitch beyond the downhill slope
+  under the dog + `allow_deg`, reaching 1 at `scale_deg` beyond that. Leaning
+  into a descent is free; diving the nose is not. Uphill counts as flat."""
+  excess = _pitch_down(env, asset_cfg) - _slope_down(env, command_name, asset_cfg).clamp(min=0.0) \
+    - math.radians(allow_deg)
+  return (excess / math.radians(scale_deg)).clamp(0.0, 1.0)
+
+
+def body_height_raw(env: ManagerBasedRlEnv, command_name: str = "route",
+                    asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """Trunk centre height (m) above the heightfield ground under it."""
+  asset = env.scene[asset_cfg.name]
+  t = env.command_manager.get_term(command_name)
+  pos = asset.data.root_link_pos_w
+  return pos[:, 2] - t.ground_at(pos[:, :2])  # type: ignore[attr-defined]
+
+
+def low_body(env: ManagerBasedRlEnv, target: float = 0.28, band: float = 0.08,
+             command_name: str = "route", asset_cfg: SceneEntityCfg = _ROBOT) -> torch.Tensor:
+  """0..1 (use a negative weight): trunk lower than `target` above the ground,
+  reaching 1 at `band` below it. No reward for standing taller: only undoes
+  the crouch. (Ground = heightfield; on top of a piece it reads tall: free.)"""
+  h = body_height_raw(env, command_name=command_name, asset_cfg=asset_cfg)
+  return ((target - h) / band).clamp(0.0, 1.0)

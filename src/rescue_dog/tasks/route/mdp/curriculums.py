@@ -14,13 +14,16 @@ if TYPE_CHECKING:
 
 def route_terrain_levels(env: ManagerBasedRlEnv, env_ids: torch.Tensor,
                          command_name: str = "route",
-                         demote_below: float = 0.5) -> dict[str, torch.Tensor]:
+                         demote_below: float = 0.5,
+                         graduate_min_row: int | None = None) -> dict[str, torch.Tensor]:
   """Promote a dog that finished its whole route; demote one that covered less
   than `demote_below` of it (fell early, got lost, froze). Runs at reset, while
   the command still holds the finished episode's route.
 
   A dog promoted past the top level goes to a random level (mjlab's rule), so
   dogs that have mastered everything keep practising all levels.
+  `graduate_min_row` (Run 9): such a dog instead goes to a random row from
+  `graduate_min_row` up to the top, so graduates keep practising hard ground.
   """
   terrain = env.scene.terrain
   assert terrain is not None
@@ -31,7 +34,13 @@ def route_terrain_levels(env: ManagerBasedRlEnv, env_ids: torch.Tensor,
   if env.common_step_counter == 0:  # first reset: nothing has been walked yet
     move_up[:] = False
     move_down[:] = False
+  top = terrain.max_terrain_level - 1
+  graduate = move_up & (terrain.terrain_levels[env_ids] == top)
   terrain.update_env_origins(env_ids, move_up, move_down)
+  if graduate_min_row is not None and bool(graduate.any()):
+    ids = env_ids[graduate]
+    terrain.terrain_levels[ids] = torch.randint_like(terrain.terrain_levels[ids], graduate_min_row, top + 1)
+    terrain.env_origins[ids] = terrain.terrain_origins[terrain.terrain_levels[ids], terrain.terrain_types[ids]]
   levels = terrain.terrain_levels.float()
   out: dict[str, torch.Tensor] = {"mean": levels.mean(), "max": levels.max()}
   n_levels = int(terrain.terrain_origins.shape[0]) if terrain.terrain_origins is not None else 1

@@ -447,3 +447,29 @@ def rescue_go1_memory_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.rewards["overspeed"] = RewardTermCfg(func=mdp.overspeed_crest, weight=-4.0,
                                            params={"limit": 1.2, "crest_limit": 0.8})
   return cfg
+
+
+def rescue_go1_headup_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Run 9, "keep your head up". Run 8's setup (same brain inputs, continues
+  Run 8's model_27544) plus, after the body-hit probe (2026-12-15: ~80% of
+  body hits are the head, touched from below while ~20 deg nose-down and
+  crouched): three warning penalties that act *before* a touch, and more
+  practice on the top rows."""
+  cfg = rescue_go1_memory_route_env_cfg(play=play)
+  r = cfg.rewards
+  # Head underside within 10 cm of ground/piece under or just ahead: up to -2/s.
+  # (Pre-check with the Run 8 brain: on in 84% of the 0.5 s before body hits,
+  # ~3-6% of normal walking; 8 cm gave only ~0.06 s of warning.)
+  r["head_clearance"] = RewardTermCfg(func=mdp.head_clearance, weight=-2.0,
+                                      params={"margin": 0.10})
+  # Nose more than 10 deg below the descent angle: up to -1/s (full at 20 deg).
+  r["nose_dive"] = RewardTermCfg(func=mdp.nose_dive, weight=-1.0,
+                                 params={"allow_deg": 10.0, "scale_deg": 10.0})
+  # Trunk below 0.25 m above the ground: up to -1/s (full at 0.17 m). (Run 8
+  # walks at median 0.31 m; a 0.27 m target was active 25% of normal walking.)
+  r["low_body"] = RewardTermCfg(func=mdp.low_body, weight=-1.0,
+                                params={"target": 0.25, "band": 0.08})
+  if not play:
+    # Graduates (promoted off level 4) go to rows 3.5-4, not a random row.
+    cfg.curriculum["terrain_levels"].params["graduate_min_row"] = 5
+  return cfg

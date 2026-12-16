@@ -13,7 +13,7 @@ RL course project (Winter 2026–27), VIT Vellore.
 - [x] Project setup (uv project, mjlab task plugin)
 - [x] Stage 1: A→B goal reaching on easy terrain (`RescueDog-Goal-Easy-Go1`, test run: 91% reach B)
 - [x] Stage 2a: follow waypoint routes on easy terrain (`RescueDog-Route-Easy-Go1`, test run: 88% finish routes)
-- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum (Run 8 memory brain: level 3 74–77%, level 4 28–39% on unseen rubble)
+- [ ] Stage 2b: rubble levels 0–4 with automatic curriculum (Run 9 head-up brain: level 3 81–83%, level 4 43–52% on unseen rubble)
 - [ ] Stage 2c: levels 5–8 (gaps, ledges, overhangs, pits/drops)
 - [ ] Stage 3: realistic physics (friction, payload, pushes, loose rubble)
 - [ ] Stage 5: algorithm comparison (PPO vs off-policy) and ablations
@@ -76,6 +76,8 @@ uv run python scripts/fall_analysis.py --memory --checkpoint <model.pt> [--stoch
 
 # Check that the Run 8 warm start (network surgery) acts exactly like the old brain
 uv run python scripts/check_surgery.py --checkpoint <run7 model.pt>
+# Run 9 penalty check: do head/nose/height warnings fire before body hits?
+uv run python scripts/check_headup_terms.py --checkpoint <model.pt>
 
 # Quick check of the skill task (hard starts, phase switch) before a long run
 uv run python scripts/check_skill_task.py --checkpoint <model.pt>
@@ -99,6 +101,7 @@ uv run python scripts/record_timelapse.py --run-dir <run-dir>
 | `RescueDog-Route-SkillCont-Go1` | 2b v2 | Same skill curriculum, continuing the Stage 2b brain (no memory inputs) |
 | `RescueDog-Route-Ladder-Go1` | 2b Run 7 | Finer level ladder (0, 1, 2, 2.5, 3, 3.5, 4), descent/climb practice starts, speed cost above 1.2 m/s, crash penalty |
 | `RescueDog-Route-Memory-Go1` | 2b Run 8 | Run 7 plus memory (last 6 body readings) and a stuck timer as inputs, gamma 0.995, slower limit on descents; continues a Run 7 brain by network surgery |
+| `RescueDog-Route-HeadUp-Go1` | 2b Run 9 | Run 8 plus "keep your head up" warnings (head clearance, nose dive, low body) and graduates kept on the top rows; continues a Run 8 brain |
 
 Example (Stage 1, ~12 min):
 

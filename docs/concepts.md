@@ -157,3 +157,15 @@ standing still for 5 s. A short history (last 6 readings = 0.12 s) lets
 it compute these from changes over time, like a person judging speed by
 how the world moves past. Video: "Learning quadrupedal locomotion over
 challenging terrain" (ETH Zurich, Science Robotics 2020) on YouTube.
+
+## Warning signals vs. a single punishment (dense shaping)
+
+A body hit ends the round with one big penalty, but only at the very end, so
+the dog has to work out by trial and error *which* earlier move caused it.
+A small, smooth penalty that grows as the head gets close to the ground
+("you're getting close") gives a signal on every step before the mistake, so
+it is far easier to learn. The risk is teaching the wrong thing (a warning
+that fires during normal walking just makes the dog stiff), so in Run 9 we
+first measured how often each warning fires in normal walking vs. just
+before real hits. To watch: search YouTube for "reward shaping
+reinforcement learning" (e.g. the Deep RL Bootcamp lectures).

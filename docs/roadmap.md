@@ -177,3 +177,12 @@ stuck timer as new inputs (network surgery, weights start at 0), gamma
 level 4 (~32%), the walking brain is near its limit for this setup: then
 ease the hardest terrain, lean on drone routing (Stage 6: terrain-blind vs
 drone-planned routes) and move the get-up stage earlier.
+
+
+## Stage 2b Run 9 (done 2026-12-16)
+
+"Keep your head up" penalties (head clearance, nose dive, low body) plus
+graduates kept on levels 3.5-4, continuing Run 8. Unseen level 4 34% -> 48%,
+level 3 76% -> 82%. Results in docs/log.md. Open: an ablation to split the
+penalties from the extra practice; the remaining stuck cases (crossable
+steps / slopes); then Stage 2c (overhangs) or Stage 3 (slippery, loose).

@@ -62,3 +62,11 @@ def rescue_go1_memory_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg.max_iterations = 8000
   cfg.save_interval = 50
   return cfg
+
+
+def rescue_go1_headup_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
+  """Run 9: continues Run 8 (same inputs, same PPO settings). The critic gets
+  100 updates of warm-up (runner.SurgeryRunner) for the new penalty terms."""
+  cfg = rescue_go1_memory_route_ppo_cfg()
+  cfg.max_iterations = 6000
+  return cfg
