@@ -473,3 +473,14 @@ def rescue_go1_headup_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # Graduates (promoted off level 4) go to rows 3.5-4, not a random row.
     cfg.curriculum["terrain_levels"].params["graduate_min_row"] = 5
   return cfg
+
+
+def rescue_go1_practice_only_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Run 9 ablation: Run 8's setup plus ONLY Run 9's curriculum change
+  (graduates kept on rows 3.5-4), no head-up penalties. Same start brain
+  (Run 8's model_27544), same length, so the difference to Run 9 shows what
+  the penalties added on top of the extra hard-level practice."""
+  cfg = rescue_go1_memory_route_env_cfg(play=play)
+  if not play:
+    cfg.curriculum["terrain_levels"].params["graduate_min_row"] = 5
+  return cfg

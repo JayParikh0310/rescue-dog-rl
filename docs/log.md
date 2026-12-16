@@ -658,3 +658,62 @@ Level 4 34% -> 48% on unseen rubble, body hits down about a third, crest
 failures more than halved, and the nose is ~10° higher at the remaining
 hits. Not yet separated: how much comes from the head-up penalties vs. the
 extra level-4 practice (needs a one-change ablation run). Run folder 1.5 GB.
+
+
+### Friction sweep, Run 9 brain (2026-12-16)
+
+`eval_levels.py --friction F` fixes every dog's foot friction (normally
+random 0.3-1.5 per dog, drawn once at the start of training and kept for
+the whole run; the feet have contact priority, so their friction is what
+counts). Unseen 2027, 3 dogs per tile, 90 s, reached survivor
+(`docs/results/friction_sweep.csv`, `logs/friction_sweep.log`):
+
+| Foot friction | L2 | L3 | L4 | L4 median speed |
+|---|---|---|---|---|
+| 1.0 (dry concrete) | 95% | 82% | 52% | 1.02 m/s |
+| 0.6 | 96% | 79% | 47% | 1.04 |
+| 0.45 | 93% | 73% | 31% | 0.98 |
+| 0.3 (wet / dusty) | 82% | 54% | 19% | 0.97 |
+| 0.2 (very slippery) | 72% | 31% | 8% | 1.00 |
+| random 0.3-1.5 (normal exam) | 92% | 83% | 43% | 1.01 |
+
+- Fine down to ~0.6; below that, level 4 drops fast (0.3: 19%).
+- The dog barely slows down on slippery ground (L4 median 1.02 -> 0.97 m/s):
+  it doesn't adapt its walking to the grip it feels.
+- Likely reason (hypothesis, not checked): friction is fixed per dog for
+  the whole training run, so low-grip dogs fail more, get demoted, and spend
+  their time on easy levels; hard rubble is mostly practised with good grip.
+
+
+### Run 9 ablation: extra level-4 practice only (2026-12-16)
+
+`RescueDog-Route-PracticeOnly-Go1`: Run 8 + graduates kept on rows 3.5-4,
+**no** head-up penalties; same start (Run 8 model_27544), 6000 iterations,
+12:43-15:37 IST. Run folder `2026-12-16_07-13-07_ablation_practice_only`.
+
+| Unseen exam (L3 / L4) | Run 8 | Practice only | Run 9 (practice + head-up) |
+|---|---|---|---|
+| 2027 | 74 / 28% | 75 / 36% | 83 / 43% |
+| 3141 | 76 / 39% | 77 / 42% | 82 / 52% |
+| 5555 | 77 / 36% | 75 / 40% | 81 / 48% |
+| **Average** | **76 / 34%** | **76 / 39%** | **82 / 48%** |
+
+Fall analysis, level 4 (unseen 2027, 64 dogs, 90 s):
+
+| | Run 8 | Practice only | Run 9 |
+|---|---|---|---|
+| Reached | 34% | 38% | 46% |
+| Body hits | 99 | 66 | 64 |
+| Head share / nose pitch at hit | 78% / +19° | 82% / +16° | 62% / +10° |
+| Stuck | 71 | **95** | 59 |
+| Failures per 100 m uphill | 17.3 | 16.4 | **10.6** |
+| Crest failures | 52 | 34 | 21 |
+
+- Split of Run 9's +14 points at level 4: about **+5 from the extra
+  practice** (it also includes 6000 more iterations of training) and
+  **+9 from the head-up penalties**. Level 3's +6 comes entirely from the penalties.
+- Practice alone already cut body hits (99 -> 66), but the hits stay
+  nose-down head hits. The penalties changed the posture (fewer head hits,
+  nose 6° higher) and, unexpectedly, mostly helped **climbing**: uphill
+  failures 16.4 -> 10.6 per 100 m and stuck 95 -> 59. Likely reason: with the
+  head up, the chin no longer catches step edges and slope tops on the way up.

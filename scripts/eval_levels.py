@@ -70,6 +70,8 @@ def parse_args():
   p.add_argument("--terrain-seed", type=int, default=None, help="override the unseen terrain seed")
   p.add_argument("--dogs-per-tile", type=int, default=6)
   p.add_argument("--seconds", type=float, default=90.0)
+  p.add_argument("--friction", type=float, default=None,
+                 help="fix every dog's foot friction (default: random 0.3-1.5 per dog, as in training)")
   p.add_argument("--label", default="")
   p.add_argument("--csv", default=None, help="append results to this CSV")
   return p.parse_args()
@@ -86,6 +88,8 @@ def main():
   cfg = load_env_cfg(TASK, play=True)  # no pushes, no observation noise
   if a.memory:
     apply_memory_inputs(cfg)
+  if a.friction is not None:
+    cfg.events["foot_friction_slide"].params["ranges"] = (a.friction, a.friction)
   skill = a.task in ("skill", "skillcont")
   if skill:
     columns = SKILL_COLUMNS
@@ -152,6 +156,8 @@ def main():
         arrived[d] = False
 
   mode = "with noise" if a.stochastic else "no noise"
+  if a.friction is not None:
+    mode += f", friction {a.friction}"
   print(f"\n{a.label}  task={a.task}  terrain={a.terrain} (seed {seed})  {mode}  "
         f"{per_tile} dogs per tile, {a.seconds:.0f} s")
   print(("skill   " if skill else "") +
