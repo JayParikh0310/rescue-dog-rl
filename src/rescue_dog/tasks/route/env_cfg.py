@@ -14,6 +14,7 @@ from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.sensor import GridPatternCfg, RayCastSensorCfg
 from mjlab.tasks.velocity import mdp as vel_mdp
@@ -483,4 +484,65 @@ def rescue_go1_practice_only_route_env_cfg(play: bool = False) -> ManagerBasedRl
   cfg = rescue_go1_memory_route_env_cfg(play=play)
   if not play:
     cfg.curriculum["terrain_levels"].params["graduate_min_row"] = 5
+  return cfg
+
+
+# --- Stage 3a: slippery ground, payload, motor strength (design_stage3.md) ---
+
+STAGE3_HISTORY = 15
+"""Stage 3 body memory: last 15 control steps (0.3 s, about one step of the
+gait) instead of 6, so a foot slipping over a whole step can be felt."""
+
+
+def apply_stage3_inputs(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
+  """Stage 3 brain inputs: Run 8 inputs with a 0.3 s memory; the critic also
+  gets each foot's true grip and the payload (privileged). Used by the eval /
+  video scripts too (`--stage3`)."""
+  apply_memory_inputs(cfg)
+  actor = cfg.observations["actor"].terms
+  for name in MEMORY_TERMS:
+    actor[name] = replace(actor[name], history_length=STAGE3_HISTORY, flatten_history_dim=True)
+  critic = cfg.observations["critic"].terms
+  critic["foot_friction"] = ObservationTermCfg(func=mdp.foot_friction)
+  critic["payload"] = ObservationTermCfg(func=mdp.payload)
+  return cfg
+
+
+def apply_slippery(cfg: ManagerBasedRlEnvCfg, start_level: float = 0.0,
+                   adaptive: bool = True) -> ManagerBasedRlEnvCfg:
+  """Round grip redrawn at every reset + wet patches applied every step
+  (replaces mjlab's grip drawn once per dog). adaptive=False keeps the
+  slippery level fixed at start_level (exams)."""
+  from mjlab.managers.event_manager import EventTermCfg
+
+  ev = cfg.events
+  ev.pop("foot_friction_slide", None)  # spin/roll stay (they keep geom_friction per-world)
+  ev["slippery_reset"] = EventTermCfg(func=mdp.slippery_reset, mode="reset",
+                                      params={"start_level": start_level})
+  ev["wet_patches"] = EventTermCfg(func=mdp.wet_patch_friction, mode="step",
+                                   params={"start_level": start_level})
+  if adaptive:
+    cfg.curriculum["slippery"] = CurriculumTermCfg(func=mdp.slippery_level,
+                                                   params={"start_level": start_level})
+  return cfg
+
+
+def rescue_go1_slippery_route_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Stage 3a. Run 9's setup (continues Run 9's model_33543) plus: grip
+  redrawn every round and wet patches, with a slippery level that rises as
+  the dogs succeed; payload 0-2 kg and motor strength +-10% per dog; 0.3 s
+  memory; critic sees the true grip and payload."""
+  from mjlab.envs.mdp import dr
+  from mjlab.managers.event_manager import EventTermCfg
+
+  cfg = rescue_go1_headup_route_env_cfg(play=play)
+  apply_stage3_inputs(cfg)
+  apply_slippery(cfg, start_level=1.0 if play else 0.0, adaptive=not play)
+  cfg.events["payload"] = EventTermCfg(
+    func=dr.body_mass, mode="startup",
+    params={"asset_cfg": SceneEntityCfg("robot", body_names=("trunk",)),
+            "operation": "add", "ranges": (0.0, 2.0)})
+  cfg.events["motor_strength"] = EventTermCfg(
+    func=dr.pd_gains, mode="startup",
+    params={"kp_range": (0.9, 1.1), "kd_range": (0.9, 1.1)})
   return cfg

@@ -7,6 +7,7 @@ old brain only the columns it knows (newest frame of each term) and compare.
 Then a few steps are simulated to check it also holds as the history fills.
 
   uv run python scripts/check_surgery.py --checkpoint <run7 model.pt>
+  uv run python scripts/check_surgery.py --task RescueDog-Route-Slippery-Go1 --checkpoint <run9 model.pt>
 """
 
 from __future__ import annotations
@@ -23,9 +24,10 @@ from mjlab.rl import RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from rsl_rl.modules.normalization import EmpiricalNormalization
 
-from rescue_dog.tasks.route.runner import SurgeryRunner
+from rescue_dog.tasks.route.runner import Stage3Runner, SurgeryRunner
 
-TASK = "RescueDog-Route-Memory-Go1"
+RUNNERS = {"RescueDog-Route-Memory-Go1": SurgeryRunner,  # Run 7 brain -> Run 8 inputs
+           "RescueDog-Route-Slippery-Go1": Stage3Runner}  # Run 9 brain -> Stage 3 inputs
 
 
 def old_actor(sd: dict, dev: str):
@@ -44,13 +46,15 @@ def main():
   p = argparse.ArgumentParser()
   p.add_argument("--checkpoint", required=True)
   p.add_argument("--steps", type=int, default=100)
+  p.add_argument("--task", choices=list(RUNNERS), default="RescueDog-Route-Memory-Go1")
   a = p.parse_args()
+  TASK = a.task
   dev = "cuda:0"
   cfg = load_env_cfg(TASK, play=True)
   cfg.scene.num_envs = 64
   base = ManagerBasedRlEnv(cfg=cfg, device=dev)
   env = RslRlVecEnvWrapper(base)
-  runner = SurgeryRunner(env, asdict(load_rl_cfg(TASK)), device=dev)
+  runner = RUNNERS[TASK](env, asdict(load_rl_cfg(TASK)), device=dev)
   runner.load(a.checkpoint, map_location=dev)
   new = runner.alg._raw_actor
   new.eval()
@@ -71,7 +75,8 @@ def main():
       obs, _, _, _ = env.step(a_new)
   print(f"largest action difference over {a.steps} steps x {cfg.scene.num_envs} dogs: {worst:.2e} "
         f"({'PASS' if worst < 1e-4 else 'FAIL'})")
-  print(f"stuck_time input range seen: max {obs['actor'][:, fresh].max().item():.3f}")
+  if fresh:
+    print(f"brand-new input range seen: max {obs['actor'][:, fresh].max().item():.3f}")
 
 
 if __name__ == "__main__":

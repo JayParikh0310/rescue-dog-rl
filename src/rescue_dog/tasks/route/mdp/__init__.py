@@ -21,6 +21,7 @@ from .rewards import (
   waypoint_bonus,
 )
 from .route_command import RouteCommand, RouteCommandCfg
+from .slippery import foot_friction, payload, slippery_level, slippery_reset, wet_patch_friction
 from .terminations import off_route, rested_at_goal, route_time_out, stuck
 
 __all__ = [
@@ -29,6 +30,11 @@ __all__ = [
   "RouteCommandCfg",
   "body_height_raw",
   "feet_stumble",
+  "foot_friction",
+  "payload",
+  "slippery_level",
+  "slippery_reset",
+  "wet_patch_friction",
   "head_clearance",
   "head_clearance_raw",
   "low_body",

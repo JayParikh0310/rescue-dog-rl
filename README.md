@@ -78,6 +78,11 @@ uv run python scripts/fall_analysis.py --memory --checkpoint <model.pt> [--stoch
 uv run python scripts/check_surgery.py --checkpoint <run7 model.pt>
 # Run 9 penalty check: do head/nose/height warnings fire before body hits?
 uv run python scripts/check_headup_terms.py --checkpoint <model.pt>
+# Grip tests: fixed foot friction, or Stage 3 wet ground at a fixed level (0-1)
+uv run python scripts/eval_levels.py --memory --task rubble --checkpoint <model.pt> --terrain unseen --friction 0.3
+uv run python scripts/eval_levels.py --stage3 --task rubble --checkpoint <model.pt> --terrain unseen --wet 1.0
+# Stage 3 brains: --stage3 (0.3 s memory) on eval_levels / fall_analysis / record_diagnostic
+uv run python scripts/check_slippery.py --checkpoint <run9 model.pt> --level 1.0
 
 # Quick check of the skill task (hard starts, phase switch) before a long run
 uv run python scripts/check_skill_task.py --checkpoint <model.pt>
@@ -102,6 +107,8 @@ uv run python scripts/record_timelapse.py --run-dir <run-dir>
 | `RescueDog-Route-Ladder-Go1` | 2b Run 7 | Finer level ladder (0, 1, 2, 2.5, 3, 3.5, 4), descent/climb practice starts, speed cost above 1.2 m/s, crash penalty |
 | `RescueDog-Route-Memory-Go1` | 2b Run 8 | Run 7 plus memory (last 6 body readings) and a stuck timer as inputs, gamma 0.995, slower limit on descents; continues a Run 7 brain by network surgery |
 | `RescueDog-Route-HeadUp-Go1` | 2b Run 9 | Run 8 plus "keep your head up" warnings (head clearance, nose dive, low body) and graduates kept on the top rows; continues a Run 8 brain |
+| `RescueDog-Route-PracticeOnly-Go1` | Run 9 ablation | Run 8 plus only the graduates-on-top rule (no head-up penalties) |
+| `RescueDog-Route-Slippery-Go1` | 3a | Run 9 plus slippery ground (grip per round + wet patches, adaptive level), payload, motor strength, 0.3 s memory; critic sees true grip |
 
 Example (Stage 1, ~12 min):
 

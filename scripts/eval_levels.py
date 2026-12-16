@@ -66,6 +66,9 @@ def parse_args():
   p.add_argument("--task", choices=list(TASKS), default="rubble")
   p.add_argument("--terrain", choices=["seen", "unseen"], default="seen")
   p.add_argument("--memory", action="store_true", help="Run 8 brain inputs (history + stuck timer)")
+  p.add_argument("--stage3", action="store_true", help="Stage 3 brain inputs (0.3 s memory)")
+  p.add_argument("--wet", type=float, default=None,
+                 help="Stage 3 slippery ground at this fixed level 0-1 (grip per round + wet patches)")
   p.add_argument("--stochastic", action="store_true")
   p.add_argument("--terrain-seed", type=int, default=None, help="override the unseen terrain seed")
   p.add_argument("--dogs-per-tile", type=int, default=6)
@@ -88,6 +91,12 @@ def main():
   cfg = load_env_cfg(TASK, play=True)  # no pushes, no observation noise
   if a.memory:
     apply_memory_inputs(cfg)
+  if a.stage3:
+    from rescue_dog.tasks.route.env_cfg import apply_stage3_inputs
+    apply_stage3_inputs(cfg)
+  if a.wet is not None:
+    from rescue_dog.tasks.route.env_cfg import apply_slippery
+    apply_slippery(cfg, start_level=a.wet, adaptive=False)
   if a.friction is not None:
     cfg.events["foot_friction_slide"].params["ranges"] = (a.friction, a.friction)
   skill = a.task in ("skill", "skillcont")
@@ -158,6 +167,8 @@ def main():
   mode = "with noise" if a.stochastic else "no noise"
   if a.friction is not None:
     mode += f", friction {a.friction}"
+  if a.wet is not None:
+    mode += f", wet level {a.wet}"
   print(f"\n{a.label}  task={a.task}  terrain={a.terrain} (seed {seed})  {mode}  "
         f"{per_tile} dogs per tile, {a.seconds:.0f} s")
   print(("skill   " if skill else "") +

@@ -51,6 +51,8 @@ class SurgeryRunner(MjlabOnPolicyRunner):
   learns: the actor's parameters are put back after each update."""
 
   new_terms: tuple[str, ...] = ("stuck_time",)
+  old_history: dict[str, int] = {}
+  """History length per term in the checkpoint (default 1 = no history)."""
   warmup_updates: int = 100
 
   def __init__(self, env, train_cfg: dict, log_dir: str | None = None, device: str = "cpu") -> None:
@@ -89,10 +91,12 @@ class SurgeryRunner(MjlabOnPolicyRunner):
         fresh += list(range(n0, n0 + d))
       else:
         h = c.history_length if c.history_length > 0 else 1
-        od = d // h
-        new_cols += list(range(n0 + d - od, n0 + d))  # newest frame = last block
-        old_cols += list(range(o0, o0 + od))
-        o0 += od
+        fd = d // h
+        oh = min(self.old_history.get(name, 1), h)  # frames the old brain had
+        # history is flattened oldest -> newest: the old frames become the newest ones
+        new_cols += list(range(n0 + (h - oh) * fd, n0 + d))
+        old_cols += list(range(o0, o0 + oh * fd))
+        o0 += oh * fd
       n0 += d
     assert o0 == old_width, f"{group}: old layout {o0} columns, checkpoint has {old_width}"
     return new_cols, old_cols, fresh
@@ -119,9 +123,12 @@ class SurgeryRunner(MjlabOnPolicyRunner):
         d = int(math.prod(dim))
         if name not in self.new_terms:
           h = c.history_length if c.history_length > 0 else 1
-          od = d // h
-          v2[:, n0:n0 + d] = v[:, o0:o0 + od].repeat(1, h)  # every frame gets the old stats
-          o0 += od
+          fd = d // h
+          oh = min(self.old_history.get(name, 1), h)
+          for k in range(h):  # extra (older) frames get the oldest old frame's stats
+            j = max(0, k - (h - oh))
+            v2[:, n0 + k * fd:n0 + (k + 1) * fd] = v[:, o0 + j * fd:o0 + (j + 1) * fd]
+          o0 += oh * fd
         n0 += d
       sd[key] = v2
     print(f"[SurgeryRunner] {group}: input {w.shape[1]} -> {width} "
@@ -143,3 +150,13 @@ class SurgeryRunner(MjlabOnPolicyRunner):
     cfg = dict(load_cfg) if load_cfg is not None else {"actor": True, "critic": True, "iteration": True}
     cfg["optimizer"] = False
     return super().load(str(tmp), cfg, strict, map_location)
+
+
+class Stage3Runner(SurgeryRunner):
+  """Stage 3a: continues a Run 9 brain. The actor's body memory grows from 6
+  to 15 frames (old frames -> newest 6, the 9 older ones start at weight 0);
+  the critic gets new inputs `foot_friction` and `payload` (weight 0). The
+  critic warms up for 100 updates (new inputs, new failure costs)."""
+
+  new_terms = ("foot_friction", "payload")
+  old_history = {n: 6 for n in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions")}

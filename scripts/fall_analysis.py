@@ -115,6 +115,9 @@ def main():
   p.add_argument("--seconds", type=float, default=90.0)
   p.add_argument("--levels", default="3,4")
   p.add_argument("--memory", action="store_true", help="Run 8 brain inputs (history + stuck timer)")
+  p.add_argument("--stage3", action="store_true", help="Stage 3 brain inputs (0.3 s memory)")
+  p.add_argument("--wet", type=float, default=None,
+                 help="Stage 3 slippery ground at this fixed level 0-1 (grip per round + wet patches)")
   p.add_argument("--stochastic", action="store_true", help="sample actions with the training noise")
   a = p.parse_args()
 
@@ -122,6 +125,12 @@ def main():
   cfg = load_env_cfg(TASK, play=True)
   if a.memory:
     apply_memory_inputs(cfg)
+  if a.stage3:
+    from rescue_dog.tasks.route.env_cfg import apply_stage3_inputs
+    apply_stage3_inputs(cfg)
+  if a.wet is not None:
+    from rescue_dog.tasks.route.env_cfg import apply_slippery
+    apply_slippery(cfg, start_level=a.wet, adaptive=False)
   cfg.scene.terrain.terrain_generator = rubble_route_terrain_cfg(num_cols=RUBBLE_VARIANTS,
                                                                  seed=a.terrain_seed)
   cfg.curriculum = {}

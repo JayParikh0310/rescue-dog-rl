@@ -70,3 +70,10 @@ def rescue_go1_headup_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
   cfg = rescue_go1_memory_route_ppo_cfg()
   cfg.max_iterations = 6000
   return cfg
+
+
+def rescue_go1_slippery_route_ppo_cfg() -> RslRlOnPolicyRunnerCfg:
+  """Stage 3a: continues Run 9 (runner.Stage3Runner), same PPO settings."""
+  cfg = rescue_go1_headup_route_ppo_cfg()
+  cfg.max_iterations = 6000
+  return cfg

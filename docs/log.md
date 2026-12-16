@@ -717,3 +717,19 @@ Fall analysis, level 4 (unseen 2027, 64 dogs, 90 s):
   nose 6° higher) and, unexpectedly, mostly helped **climbing**: uphill
   failures 16.4 -> 10.6 per 100 m and stuck 95 -> 59. Likely reason: with the
   head up, the chin no longer catches step edges and slope tops on the way up.
+
+
+## Stage 3a: slippery ground (built 2026-12-16, not trained yet)
+
+Design and reasons: `docs/design_stage3.md`. Task
+`RescueDog-Route-Slippery-Go1`, continuing Run 9's `model_33543`: grip
+redrawn every round plus wet patches (per foot, every step), slippery level
+ramped by success, payload 0-2 kg, motor strength +-10%, actor memory
+6 -> 15 steps, critic gets true foot grip + payload. Code:
+`mdp/slippery.py`, `env_cfg.py` (`apply_stage3_inputs`, `apply_slippery`),
+`runner.Stage3Runner` (surgery now also grows history length). Checked so
+far without the GPU: configs load; the history surgery on a mock layout
+gives the same first-layer output (max difference 8e-5). Still to check on
+the GPU (`logs/stage3a_checks.sh`, ~10 min): surgery on the real model,
+wet patches reaching the feet, speed and GPU memory. Training pipeline:
+`logs/stage3a.sh`.

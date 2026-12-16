@@ -65,6 +65,9 @@ def parse_args():
                  help="skill tasks: three skill:level tiles, e.g. slopes:4,mixed:3,mixed:4")
   p.add_argument("--caption", default="Final Stage 2b brain on unseen rubble")
   p.add_argument("--memory", action="store_true", help="Run 8 brain inputs (history + stuck timer)")
+  p.add_argument("--stage3", action="store_true", help="Stage 3 brain inputs (0.3 s memory)")
+  p.add_argument("--wet", type=float, default=None,
+                 help="Stage 3 slippery ground at this fixed level 0-1 (grip per round + wet patches)")
   p.add_argument("--max-frames", type=int, default=0, help="stop early (timing test)")
   return p.parse_args()
 
@@ -80,6 +83,12 @@ def main():
   cfg = load_env_cfg(TASK, play=True)
   if a.memory:
     apply_memory_inputs(cfg)
+  if a.stage3:
+    from rescue_dog.tasks.route.env_cfg import apply_stage3_inputs
+    apply_stage3_inputs(cfg)
+  if a.wet is not None:
+    from rescue_dog.tasks.route.env_cfg import apply_slippery
+    apply_slippery(cfg, start_level=a.wet, adaptive=False)
   if a.tiles:  # (name, level, column) per shown tile
     pairs = [(t.split(":")[0], int(t.split(":")[1])) for t in a.tiles.split(",")]
     skills = tuple(dict.fromkeys(sk for sk, _ in pairs))

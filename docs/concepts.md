@@ -169,3 +169,13 @@ that fires during normal walking just makes the dog stiff), so in Run 9 we
 first measured how often each warning fires in normal walking vs. just
 before real hits. To watch: search YouTube for "reward shaping
 reinforcement learning" (e.g. the Deep RL Bootcamp lectures).
+
+## Feeling the ground: implicit adaptation
+
+The dog is never told how slippery the ground is. It has a short memory of
+its own joints, commands and body motion; on ice "I pushed my leg back" is
+not followed by the usual body motion, and that mismatch tells it the grip.
+Training rewards reacting to it (slowing down, wider stance) because falls
+cost a lot. The critic, used only in training, *is* told the true grip, so
+it can judge situations fairly (asymmetric actor-critic). To watch: search
+YouTube for "RMA: Rapid Motor Adaptation for Legged Robots" (Kumar et al., 2021).
